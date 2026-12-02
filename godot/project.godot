@@ -1,0 +1,25 @@
+; UnknownWorlds low-poly renderer. Python holds all world state and rules;
+; this project only draws frames requested over a local TCP socket.
+
+config_version=5
+
+[application]
+
+config/name="UnknownWorlds Renderer"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.7")
+run/low_processor_mode=false
+run/max_fps=30
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/resizable=false
+window/vsync/vsync_mode=0
+window/dpi/allow_hidpi=false
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+anti_aliasing/quality/msaa_3d=1
