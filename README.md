@@ -8,7 +8,12 @@ contamination). Every planet has **hidden laws** — what recharges you, what co
 movement, what only works at night — and the agent has to discover them by exploring and experimenting
 before its body fails.
 
-![spectator view](docs/spectator.png)
+![Qwen3-VL exploring seed 3](docs/demo.gif)
+
+*Qwen3-VL 8B exploring world seed 3, replayed about 23× faster
+([full-quality mp4](docs/demo_seed3_qwen3vl.mp4)). It correctly links the glowing red ring to its
+rising contamination, but decides that only contact is the danger. It hovers beside the ring until
+its hull fails.*
 
 ## Why it is built this way
 
@@ -51,6 +56,7 @@ python -m unknownworlds show --seed 3      # print a world's answer key (spoiler
 - First-person camera image (default 384×288). At night the drone's headlight switches on.
 - Body senses, labeled by default: `power`, `temperature`, `hull`, `contamination`, each 0–1, plus how
   each changed in the last step.
+- Rangefinder: distance and bearing to the nearest object ahead, and whether anything is within reach.
 - Instruments: altitude, compass heading, camera tilt, odometry relative to the start point, and whether
   it is carrying something.
 - `--unlabeled` (hard mode) replaces the body senses with anonymous channels `ch0..ch3`, in shuffled order
@@ -85,6 +91,9 @@ python -m unknownworlds run --seed 3 --agent oracle --render --steps 200
 # a local vision-language model exploring blind
 ollama pull qwen3-vl:8b-instruct
 python -m unknownworlds run --seed 3 --agent ollama --render --steps 120 -v --record
+
+# render a recorded run as a smooth, sped-up replay video (needs ffmpeg)
+python -m unknownworlds video runs/<run_dir> --gif
 
 # unit tests
 python -m unittest discover -s tests
@@ -132,6 +141,7 @@ unknownworlds/
   agents.py    random / hover / oracle baselines, Ollama vision-language agent
   runner.py    episode loop, logging, world validation
   renderer.py  client for the Godot renderer (length-prefixed JSON over TCP)
+  replay.py    re-simulate a logged run and render an interpolated mp4/gif
 godot/         low-poly renderer: terrain, objects, sky, bloom, drone, spectator HUD
 tests/
 ```
@@ -146,7 +156,7 @@ See [docs/RESULTS.md](docs/RESULTS.md).
   laws that change over time.
 - Human play mode (keyboard control in the Godot window) for human baselines.
 - Multi-episode memory: the same agent on many planets, to test learning to learn.
-- Episode-to-video export, and a leaderboard across models.
+- A leaderboard across models.
 
 ## License
 

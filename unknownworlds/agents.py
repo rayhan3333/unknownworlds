@@ -159,6 +159,8 @@ Each step you receive:
 - a first-person camera image,
 {senses}
 - how each sense changed during the last step,
+- a rangefinder: distance and bearing to the nearest object in front of you, and whether any object is
+  within reach (touch and grab only work when it says YES),
 - instruments: altitude above ground, heading (0 = your initial facing, increasing when you turn left),
   camera tilt, position in metres relative to where you started (east, north), and whether you carry something,
 - a note about what your last action did.
@@ -225,7 +227,11 @@ class OllamaAgent:
 
     @staticmethod
     def _instr_line(i: dict) -> str:
-        return (f"altitude {i['altitude_m']:.1f} m, heading {i['heading_deg']:.0f} deg, "
+        rng = ("rangefinder: nothing ahead" if i["nearest_ahead_m"] is None else
+               f"rangefinder: nearest object ahead {i['nearest_ahead_m']:.1f} m at bearing "
+               f"{i['nearest_bearing_deg']:+d} deg (+ = left)")
+        rng += f", within reach to touch/grab: {'YES' if i['within_reach'] else 'no'}; "
+        return rng + (f"altitude {i['altitude_m']:.1f} m, heading {i['heading_deg']:.0f} deg, "
                 f"camera tilt {i['camera_tilt_deg']:.0f} deg, position east {i['position_m'][0]:+.1f} m "
                 f"north {i['position_m'][1]:+.1f} m, carrying: {'yes' if i['carrying'] else 'no'}")
 

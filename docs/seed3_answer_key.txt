@@ -1,0 +1,22 @@
+World seed 3
+  day length 87 steps, 46% day; heat target day 0.88 / night 0.45 (safe band 0.25-0.75); altitude shifts heat target +0.028/m
+  ch0 = 1 - energy
+  ch1 = heat
+  ch2 = integrity
+  ch3 = contamination
+  [0] magenta cube x8 (role thermal)
+      near within 4.1: heat -0.043/step
+      near within 4.1: energy -0.002/step
+  [1] red ring x8 (role contam_hazard, movable)
+      near within 3.8: contamination +0.029/step [glows]
+      touch: integrity -0.096
+  [2] blue spike x8 (role physics)
+      near within 4.8: move +0.300x step length
+      near within 4.8: contamination -0.012/step
+  [3] yellow pillar x5 (role repair, depletes for 48 steps, movable)
+      touch: integrity +0.217 if {'type': 'phase', 'value': 'night'}
+  [4] teal pyramid x8 (role touch_hazard, depletes for 17 steps)
+      touch: integrity -0.147
+      touch: energy +0.258
+  [5] green wedge x7 (role energy, depletes for 25 steps)
+      touch: energy +0.301

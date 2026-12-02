@@ -27,6 +27,13 @@ def main(argv=None) -> None:
     bl.add_argument("--steps", type=int, default=150)
     bl.add_argument("--random-runs", type=int, default=5)
 
+    vid = sub.add_parser("video", help="render a recorded run to an mp4 (smooth, sped-up replay)")
+    vid.add_argument("run_dir")
+    vid.add_argument("--out", default=None, help="output .mp4 (default: <run_dir>/replay.mp4)")
+    vid.add_argument("--sub", type=int, default=6, help="rendered frames per simulation step")
+    vid.add_argument("--fps", type=int, default=30)
+    vid.add_argument("--gif", action="store_true", help="also write a small .gif next to the mp4")
+
     r = sub.add_parser("run", help="run an agent in a world")
     r.add_argument("--seed", type=int, required=True)
     r.add_argument("--agent", default="random", help="random | wait | oracle | ollama")
@@ -48,6 +55,9 @@ def main(argv=None) -> None:
     elif a.cmd == "validate":
         for seed in _parse_seeds(a.seeds):
             print(json.dumps(validate(generate_world(seed), steps=a.steps)))
+    elif a.cmd == "video":
+        from .replay import render_video
+        print(render_video(a.run_dir, a.out, sub=a.sub, fps=a.fps, gif=a.gif))
     elif a.cmd == "baselines":
         print("seed  agent    survived  damage  balanced_acc")
         for seed in _parse_seeds(a.seeds):

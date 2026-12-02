@@ -176,7 +176,24 @@ class Sim:
         dx, dz = self.x - sx, self.z - sz
         east = dx * math.cos(h0) - dz * math.sin(h0)
         north = -dx * math.sin(h0) - dz * math.cos(h0)
+        # rangefinder: nearest object surface within the forward camera cone
+        ahead, bearing = None, None
+        fx, fz = -math.sin(self.heading), -math.cos(self.heading)
+        for inst in self.w.instances:
+            if inst.id == self.carried:
+                continue
+            bx, _, bz = self.inst_base(inst)
+            vx, vz = bx - self.x, bz - self.z
+            ang = math.degrees(math.atan2(vx * -fz + vz * fx, vx * fx + vz * fz))
+            if abs(ang) > 40:
+                continue
+            d = max(0.0, self.dist_to(inst) - self.w.kind(inst.kind).scale * 0.5)
+            if d <= 30 and (ahead is None or d < ahead):
+                ahead, bearing = d, ang
         return {
+            "nearest_ahead_m": None if ahead is None else round(ahead, 1),
+            "nearest_bearing_deg": None if bearing is None else round(bearing),
+            "within_reach": self.reach_target(exclude_carried=True) is not None,
             "altitude_m": round(self.alt, 2),
             "heading_deg": round(math.degrees((self.heading - h0) % math.tau), 1),
             "camera_tilt_deg": round(self.pitch, 1),
