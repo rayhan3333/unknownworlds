@@ -345,7 +345,7 @@ class Sim:
         p = w.cycle_pos(self.t)
         if p < w.day_fraction:
             a = p / w.day_fraction * math.pi
-            elev, color, energy = math.sin(a) * 65 + 2, list(w.sun_tint), 0.25 + 1.0 * f
+            elev, color, energy = math.sin(a) * 65 + 2, list(w.sun_tint), 0.45 + 1.15 * f
         else:
             a = (p - w.day_fraction) / (1 - w.day_fraction) * math.pi
             elev, color, energy = math.sin(a) * 45 + 8, list(w.moon_tint), 0.4
@@ -353,7 +353,7 @@ class Sim:
             "sky_top": top, "sky_horizon": [round(min(1.0, c), 3) for c in horizon],
             "light_elev": round(elev, 2), "light_azim": round(math.degrees(a) + 20, 2),
             "light_color": color, "light_energy": round(energy, 3),
-            "ambient": round(0.45 + 0.25 * f, 3),
+            "ambient": round(0.7 + 0.5 * f, 3),
         }
 
     def render_state(self) -> dict:

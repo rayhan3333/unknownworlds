@@ -19,7 +19,7 @@ from pathlib import Path
 from .renderer import GodotRenderer
 from .runner import _hud
 from .sim import Sim
-from .world import generate_world
+from .world import generate_cosmetics, generate_world, world_from_dict
 
 
 def find_ffmpeg() -> str:
@@ -50,10 +50,13 @@ def render_video(run_dir: str | Path, out: str | Path | None = None, sub: int = 
     run_dir = Path(run_dir)
     summary_path = run_dir / "summary.json"
     records = [json.loads(line) for line in open(run_dir / "log.jsonl", encoding="utf-8") if line.strip()]
-    stored = json.loads((run_dir / "world.json").read_text())
-    world = generate_world(stored["seed"])
-    if json.dumps(world.to_dict(), sort_keys=True) != json.dumps(stored, sort_keys=True):
-        print("warning: the generator has changed since this run; replay may diverge")
+    # Rebuild the exact stored world (terrain, objects, laws) so the replay can't diverge,
+    # but restyle it with the current generator's purely cosmetic palette and dressing.
+    world = world_from_dict(json.loads((run_dir / "world.json").read_text()))
+    fresh = generate_world(world.seed)
+    for attr in ("terrain_low", "terrain_high", "sky_day", "sky_night", "sun_tint", "moon_tint"):
+        setattr(world, attr, getattr(fresh, attr))
+    generate_cosmetics(world)
     name = json.loads(summary_path.read_text())["agent"] if summary_path.exists() else run_dir.name
     out = Path(out) if out else run_dir / "replay.mp4"
 

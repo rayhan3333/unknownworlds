@@ -112,6 +112,9 @@ class World:
     sun_tint: tuple = (1.0, 1.0, 1.0)
     moon_tint: tuple = (0.6, 0.7, 1.0)
     decor: list = field(default_factory=list)  # [x, z, y, sx, sy, sz, rot, r, g, b] purely visual rocks
+    flora: list = field(default_factory=list)  # [x, z, y, height, form, r, g, b, rot] purely visual plants
+    planets: list = field(default_factory=list)  # [azim, elev, radius_deg, r, g, b, ring] sky bodies
+    cliff: tuple = (0.4, 0.35, 0.35)
     meta: dict = field(default_factory=dict)
 
     # --- geometry -----------------------------------------------------------
@@ -169,7 +172,10 @@ class World:
                 "heights": [round(h, 3) for h in self.heights],
                 "low": list(self.terrain_low),
                 "high": list(self.terrain_high),
+                "cliff": list(self.cliff),
             },
+            "flora": self.flora,
+            "planets": self.planets,
             "kinds": [
                 {"id": k.id, "shape": k.shape, "color": list(k.color), "scale": k.scale,
                  "metallic": k.metallic}
@@ -287,7 +293,71 @@ def _rules_for(role: str, k: Kind, rng: random.Random, hot_day: bool) -> list:
     return R
 
 
-def generate_world(seed: int, size: float = 64.0, res: int = 33) -> World:
+def generate_cosmetics(world: World) -> None:
+    """Purely visual dressing (rocks, plants, sky planets, cliff colour). It never affects the
+    simulation and uses its own random stream, so it can be regenerated for any stored world."""
+    rng = random.Random(world.seed * 104729 + 3)
+    size = world.size
+    low, high = world.terrain_low, world.terrain_high
+    h_low = colorsys.rgb_to_hsv(*low)[0]
+    world.cliff = _hsv(h_low + rng.uniform(-0.12, 0.12), rng.uniform(0.25, 0.45), rng.uniform(0.35, 0.5))
+
+    def clear_of_objects(x, z, d):
+        return all(math.hypot(x - i.x, z - i.z) >= d for i in world.instances)
+
+    world.decor = []
+    for _ in range(140):
+        x, z = rng.uniform(1, size - 1), rng.uniform(1, size - 1)
+        s = rng.uniform(0.15, 0.6) * (2.4 if _maybe(rng, 0.08) else 1.0)
+        tint = [round(min(1.0, c * rng.uniform(0.75, 1.15)), 3) for c in (world.cliff if _maybe(rng, 0.6) else low)]
+        world.decor.append([round(x, 2), round(z, 2), round(world.height_at(x, z), 3),
+                            round(s * rng.uniform(0.8, 1.6), 3), round(s * rng.uniform(0.5, 1.0), 3),
+                            round(s * rng.uniform(0.8, 1.6), 3), round(rng.uniform(0, math.tau), 3), *tint])
+
+    # alien plants: a few species per planet, each with its own colour, clustered in patches
+    species = [(rng.randrange(3), _hsv(rng.random(), rng.uniform(0.45, 0.8), rng.uniform(0.7, 0.95)),
+                rng.uniform(0.4, 1.1)) for _ in range(3)]
+    world.flora = []
+    for _ in range(26):
+        cx, cz = rng.uniform(3, size - 3), rng.uniform(3, size - 3)
+        sp = rng.randrange(len(species))
+        form, col, hgt = species[sp]
+        for _ in range(rng.randint(4, 12)):
+            x = min(max(cx + rng.gauss(0, 2.2), 1), size - 1)
+            z = min(max(cz + rng.gauss(0, 2.2), 1), size - 1)
+            if not clear_of_objects(x, z, 1.6):
+                continue
+            c = [round(min(1.0, v * rng.uniform(0.85, 1.15)), 3) for v in col]
+            world.flora.append([round(x, 2), round(z, 2), round(world.height_at(x, z), 3),
+                                round(hgt * rng.uniform(0.6, 1.4), 3), form, *c, round(rng.uniform(0, math.tau), 3)])
+
+    # planets and moons hanging in the sky: [azimuth deg, elevation deg, radius deg, r, g, b, ring]
+    world.planets = []
+    for i in range(rng.randint(1, 3)):
+        # low in the sky so the level-looking cameras actually see them
+        world.planets.append([round(rng.uniform(0, 360), 1), round(rng.uniform(6, 22), 1),
+                              round(rng.uniform(5.0, 11.0) if i == 0 else rng.uniform(1.5, 4.0), 2),
+                              *_hsv(rng.random(), rng.uniform(0.2, 0.55), rng.uniform(0.75, 1.0)),
+                              1 if (i == 0 and _maybe(rng, 0.6)) else 0])
+
+
+def world_from_dict(d: dict) -> World:
+    """Rebuild a World exactly as it was stored (e.g. a run's world.json)."""
+    d = dict(d)
+    d["kinds"] = [Kind(**{k: (tuple(v) if k == "color" else v) for k, v in kd.items()}) for kd in d["kinds"]]
+    d["instances"] = [Instance(**i) for i in d["instances"]]
+    d["rules"] = [Rule(**r) for r in d["rules"]]
+    for key in ("terrain_low", "terrain_high", "sky_day", "sky_night", "start", "sun_tint", "moon_tint", "cliff"):
+        if key in d and d[key] is not None:
+            d[key] = tuple(d[key])
+    known = World.__dataclass_fields__
+    w = World(**{k: v for k, v in d.items() if k in known})
+    if not w.flora:
+        generate_cosmetics(w)
+    return w
+
+
+def generate_world(seed: int, size: float = 64.0, res: int = 65) -> World:
     rng = random.Random(seed)
     heights = _value_noise(rng, res)
     # mountain rim hides the edge of the map
@@ -300,11 +370,12 @@ def generate_world(seed: int, size: float = 64.0, res: int = 33) -> World:
                 heights[j * res + i] += 11.0 * f * f
 
     terrain_hue = rng.random()
-    terrain_low = _hsv(terrain_hue, rng.uniform(0.45, 0.75), rng.uniform(0.12, 0.22))
-    terrain_high = _hsv(terrain_hue + rng.uniform(0.08, 0.3), rng.uniform(0.35, 0.6), rng.uniform(0.35, 0.55))
+    # soft pastel palettes (same number of random draws as v1, so laws per seed are unchanged)
+    terrain_low = _hsv(terrain_hue, rng.uniform(0.45, 0.7), rng.uniform(0.55, 0.7))
+    terrain_high = _hsv(terrain_hue + rng.uniform(0.06, 0.22), rng.uniform(0.25, 0.45), rng.uniform(0.85, 0.96))
     sky_hue = rng.random()
-    sky_day = _hsv(sky_hue, rng.uniform(0.3, 0.6), rng.uniform(0.75, 0.95))
-    sky_night = _hsv(sky_hue + rng.uniform(0.3, 0.7), rng.uniform(0.4, 0.8), rng.uniform(0.05, 0.14))
+    sky_day = _hsv(sky_hue, rng.uniform(0.25, 0.5), rng.uniform(0.85, 1.0))
+    sky_night = _hsv(sky_hue + rng.uniform(0.3, 0.7), rng.uniform(0.45, 0.8), rng.uniform(0.08, 0.16))
 
     day_length = rng.randint(80, 140)
     day_fraction = round(rng.uniform(0.45, 0.65), 3)
@@ -368,13 +439,5 @@ def generate_world(seed: int, size: float = 64.0, res: int = 33) -> World:
     )
     for inst in instances:
         inst.y = round(world.height_at(inst.x, inst.z), 3)
-    # purely visual rocks, tinted from the terrain palette
-    for _ in range(160):
-        x, z = rng2.uniform(1, size - 1), rng2.uniform(1, size - 1)
-        s = rng2.uniform(0.15, 0.7) * (2.2 if _maybe(rng2, 0.08) else 1.0)
-        tint = [round(min(1.0, c * rng2.uniform(0.7, 1.3)), 3) for c in
-                (terrain_low if _maybe(rng2, 0.5) else terrain_high)]
-        world.decor.append([round(x, 2), round(z, 2), round(world.height_at(x, z), 3),
-                            round(s * rng2.uniform(0.8, 1.6), 3), round(s * rng2.uniform(0.5, 1.0), 3),
-                            round(s * rng2.uniform(0.8, 1.6), 3), round(rng2.uniform(0, math.tau), 3), *tint])
+    generate_cosmetics(world)
     return world
