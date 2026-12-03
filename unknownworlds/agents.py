@@ -176,6 +176,10 @@ Each step you choose ONE action with these fields:
 - interact: "none", "touch" (touch the nearest object within about 2 m), "grab" (lift it by telekinesis
   and carry it beside you), or "drop" (set down what you carry)
 
+To reach an object: turn until the rangefinder bearing is near 0, then move forward (up to 3 m per step)
+until "within reach" says YES, then touch or grab. A touch from further away does nothing and tells you
+nothing about the object.
+
 Work like a careful scientist: form hypotheses, run small experiments (change one thing at a time),
 and keep your notebook up to date with what you have learned. Refer to objects by colour and shape,
 and record where things are using your position instrument. The notebook is your only long-term memory;
