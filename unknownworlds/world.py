@@ -355,8 +355,8 @@ MEADOW_ROCKS = ["meadow/Rock_Medium_1", "meadow/Rock_Medium_2", "meadow/Rock_Med
 MEADOW_GRASS = ["meadow/Grass_Common_Short", "meadow/Grass_Common_Tall", "meadow/Grass_Wispy_Tall",
                 "meadow/Clover_1"]
 # vivid ground / sky pairings (hue of the grass carpet, hue of the day sky); jittered per world
-MEADOW_SCHEMES = [(0.70, 0.55), (0.83, 0.74), (0.92, 0.70), (0.58, 0.52), (0.47, 0.60), (0.08, 0.60),
-                  (0.30, 0.56), (0.76, 0.50), (0.97, 0.78), (0.13, 0.66)]
+MEADOW_SCHEMES = [(0.70, 0.52), (0.83, 0.56), (0.92, 0.70), (0.58, 0.50), (0.47, 0.62), (0.08, 0.60),
+                  (0.30, 0.56), (0.76, 0.95), (0.97, 0.55), (0.13, 0.66)]
 
 
 def generate_cosmetics(world: World) -> None:
@@ -394,10 +394,10 @@ def _meadow(world: World, rng: random.Random, clear_of_objects) -> None:
     g_hue = (g_hue + rng.uniform(-0.03, 0.03)) % 1.0
     s_hue = (s_hue + rng.uniform(-0.03, 0.03)) % 1.0
     # ground and carpet: dark saturated roots, bright tips, a second hue in patches
-    world.terrain_low = _hsv(g_hue, rng.uniform(0.68, 0.8), rng.uniform(0.5, 0.56))
-    world.terrain_high = _hsv(g_hue + rng.uniform(-0.04, 0.04), rng.uniform(0.6, 0.72), rng.uniform(0.62, 0.7))
+    world.terrain_low = _hsv(g_hue, rng.uniform(0.62, 0.72), rng.uniform(0.6, 0.66))
+    world.terrain_high = _hsv(g_hue + rng.uniform(-0.04, 0.04), rng.uniform(0.55, 0.65), rng.uniform(0.7, 0.78))
     world.cliff = _hsv(g_hue + rng.uniform(-0.1, 0.1), rng.uniform(0.2, 0.35), rng.uniform(0.45, 0.6))
-    alt_hue = g_hue + rng.choice([-1, 1]) * rng.uniform(0.07, 0.14)
+    alt_hue = g_hue + rng.choice([-1, 1]) * rng.uniform(0.09, 0.18)
     world.grass = {
         "models": MEADOW_GRASS,
         "root": list(_hsv(g_hue, rng.uniform(0.7, 0.85), rng.uniform(0.4, 0.48))),
@@ -456,7 +456,7 @@ def _sky_dressing(world: World, rng: random.Random) -> None:
     world.clouds = []
     for _ in range(rng.randint(12, 20)):
         world.clouds.append([round(rng.uniform(-40, size + 40), 1), round(rng.uniform(-40, size + 40), 1),
-                             round(max(top + 6, 0) + rng.uniform(10, 24), 1), round(rng.uniform(14, 30), 1),
+                             round(max(top + 3, 0) + rng.uniform(5, 16), 1), round(rng.uniform(14, 32), 1),
                              round(rng.uniform(0, math.tau), 3), rng.choice(CLOUD_MODELS)])
 
     # planets and moons hanging in the sky: [azimuth deg, elevation deg, radius deg, r, g, b, ring]

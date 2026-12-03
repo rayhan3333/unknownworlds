@@ -1,7 +1,7 @@
 """Deterministic simulator. Python is the single source of truth for world state;
 the Godot renderer only draws what this module reports.
 
-The agent is a small hover drone. An action is a dict (all fields optional):
+The agent is a small explorer with a jetpack (altitude = eye height above the ground). An action is a dict (all fields optional):
     forward  metres along the facing direction   (-3..3)
     right    metres sideways, + is right          (-3..3)
     up       metres of climb, - descends          (-2..2)
@@ -264,7 +264,7 @@ class Sim:
                 else:
                     self.carried = inst.id
                     self.grabs += 1
-                    notes.append("You lifted the object; it hangs beneath you.")
+                    notes.append("You lifted the object by telekinesis; it floats beside you.")
         elif it == "drop":
             if self.carried is None:
                 notes.append("You are not carrying anything.")
@@ -298,7 +298,7 @@ class Sim:
         dmg += 0.04 * excess / 0.25
         if b["energy"] <= 0.0:
             dmg += 0.01
-            if not self.landed:  # no power: the drone sinks
+            if not self.landed:  # no power: the jetpack fails and the explorer sinks
                 self.alt = max(ALT_RANGE[0], self.alt - 0.5)
         if b["contamination"] > 0.6:
             dmg += 0.025 * (b["contamination"] - 0.6) / 0.4 + 0.004
@@ -319,7 +319,7 @@ class Sim:
 
     # --- renderer state ------------------------------------------------------
     def instance_state(self) -> list:
-        """[id, depleted, glowing, x, base_y, z] for every instance."""
+        """[id, depleted, glowing, x, base_y, z, carried] for every instance."""
         out = []
         cue_rules = [r for r in self.w.rules if r.cue]
         for inst in self.w.instances:
@@ -333,7 +333,7 @@ class Sim:
                 elif r.trigger == "near" and self.dist_to(inst) <= r.radius * 1.5:
                     glow = True
             bx, by, bz = self.inst_base(inst)
-            out.append([inst.id, dep, glow, round(bx, 3), round(by, 3), round(bz, 3)])
+            out.append([inst.id, dep, glow, round(bx, 3), round(by, 3), round(bz, 3), inst.id == self.carried])
         return out
 
     def env_state(self) -> dict:

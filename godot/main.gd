@@ -39,7 +39,6 @@ var agent_vp: SubViewport
 var agent_cam: Camera3D
 var chase_cam: Camera3D
 var drone: Node3D
-var rotors: Array = []
 var hud: Label
 var headlight: SpotLight3D
 var world_root: Node3D
@@ -118,7 +117,7 @@ func _setup_scene(agent_size: Vector2i) -> void:
 	world_root = Node3D.new()
 	add_child(world_root)
 
-	drone = _make_drone()
+	drone = _make_explorer()
 	add_child(drone)
 
 	# agent's first-person view: offscreen, never sees its own drone body
@@ -197,100 +196,215 @@ func _setup_scene(agent_size: Vector2i) -> void:
 	panel.add_child(hud)
 
 
-func _make_drone() -> Node3D:
-	var root := Node3D.new()
-	var body_mat := StandardMaterial3D.new()
-	body_mat.albedo_color = Color(0.95, 0.95, 0.97)
-	body_mat.metallic = 0.1
-	body_mat.roughness = 0.3
-	var accent := StandardMaterial3D.new()
-	accent.albedo_color = Color(1.0, 0.55, 0.1)
-	accent.emission_enabled = true
-	accent.emission = Color(1.0, 0.5, 0.1)
-	accent.emission_energy_multiplier = 2.0
-	var dark := StandardMaterial3D.new()
-	dark.albedo_color = Color(0.1, 0.1, 0.12)
+# --- explorer avatar -------------------------------------------------------------
+# A small original low-poly explorer: rounded suit, big visor helmet, backpack with jet
+# nozzles. It walks when near the ground (legs and arms swing with distance travelled),
+# hovers on its jetpack when the agent flies, and carries objects by telekinesis.
+const EYE := 1.22          # agent camera height above the explorer's feet
+var ex := {}               # explorer parts
+var walk_phase := 0.0
+var last_pos := Vector3.INF
+var tk_beam: MeshInstance3D
+var tk_mat: StandardMaterial3D
 
-	# rounded pod body with a dark glass visor and a glowing accent ring
-	var body := MeshInstance3D.new()
-	var bm := SphereMesh.new()
-	bm.radius = 0.5
+
+func _limb(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, scale_: Vector3 = Vector3.ONE) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.scale = scale_
+	parent.add_child(mi)
+	return mi
+
+
+func _pivot(parent: Node3D, pos: Vector3) -> Node3D:
+	var n := Node3D.new()
+	n.position = pos
+	parent.add_child(n)
+	return n
+
+
+func _make_explorer() -> Node3D:
+	var root := Node3D.new()
+	var suit := StandardMaterial3D.new()
+	suit.albedo_color = Color(0.94, 0.94, 0.96)
+	suit.roughness = 0.45
+	var trim := StandardMaterial3D.new()
+	trim.albedo_color = Color(1.0, 0.55, 0.12)
+	trim.roughness = 0.5
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.16, 0.17, 0.22)
+	dark.roughness = 0.6
+	var visor_mat := StandardMaterial3D.new()
+	visor_mat.albedo_color = Color(0.06, 0.12, 0.2)
+	visor_mat.metallic = 0.9
+	visor_mat.roughness = 0.05
+	visor_mat.emission_enabled = true
+	visor_mat.emission = Color(0.1, 0.45, 0.6)
+	visor_mat.emission_energy_multiplier = 0.35
+	var flame_mat := StandardMaterial3D.new()
+	flame_mat.albedo_color = Color(1.0, 0.7, 0.3)
+	flame_mat.emission_enabled = true
+	flame_mat.emission = Color(1.0, 0.55, 0.15)
+	flame_mat.emission_energy_multiplier = 4.0
+	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	var sph := func(r: float, segs := 12) -> SphereMesh:
+		var m := SphereMesh.new()
+		m.radius = r
+		m.height = r * 2.0
+		m.radial_segments = segs
+		m.rings = segs / 2
+		return m
+	var cap := func(r: float, h: float) -> CapsuleMesh:
+		var m := CapsuleMesh.new()
+		m.radius = r
+		m.height = h
+		m.radial_segments = 10
+		m.rings = 3
+		return m
+	var box := func(sz: Vector3) -> BoxMesh:
+		var m := BoxMesh.new()
+		m.size = sz
+		return m
+
+	var body := _pivot(root, Vector3.ZERO)   # moves up/down for bob and crouch
+	var hips := _pivot(body, Vector3(0, 0.55, 0))
+	# torso, belt, chest panel
+	_limb(hips, cap.call(0.2, 0.62), suit, Vector3(0, 0.27, 0), Vector3(1.05, 1.0, 0.85))
+	_limb(hips, box.call(Vector3(0.36, 0.07, 0.3)), trim, Vector3(0, 0.03, 0))
+	_limb(hips, box.call(Vector3(0.2, 0.12, 0.04)), dark, Vector3(0, 0.32, -0.17))
+	var light := _limb(hips, sph.call(0.025, 6), flame_mat, Vector3(0.05, 0.32, -0.19))
+	# helmet with a wide visor
+	var head := _pivot(hips, Vector3(0, 0.66, 0))
+	_limb(head, sph.call(0.21, 16), suit, Vector3.ZERO)
+	_limb(head, sph.call(0.17, 14), visor_mat, Vector3(0, 0.0, -0.075), Vector3(1.05, 0.78, 0.72))
+	_limb(head, box.call(Vector3(0.03, 0.12, 0.03)), dark, Vector3(0.14, 0.2, 0.06))
+	_limb(head, sph.call(0.025, 6), trim, Vector3(0.14, 0.27, 0.06))
+	# backpack with two jet nozzles
+	var pack := _pivot(hips, Vector3(0, 0.3, 0.2))
+	_limb(pack, box.call(Vector3(0.34, 0.4, 0.16)), suit, Vector3.ZERO)
+	_limb(pack, box.call(Vector3(0.36, 0.06, 0.18)), trim, Vector3(0, 0.12, 0))
+	var flames := []
+	for sx in [-0.09, 0.09]:
+		_limb(pack, cap.call(0.05, 0.16), dark, Vector3(sx, -0.24, 0.02))
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.045
+		cone.bottom_radius = 0.0
+		cone.height = 0.35
+		cone.radial_segments = 8
+		var f := _limb(pack, cone, flame_mat, Vector3(sx, -0.48, 0.02))
+		flames.append(f)
+	var jet_light := OmniLight3D.new()
+	jet_light.light_color = Color(1.0, 0.6, 0.25)
+	jet_light.omni_range = 3.0
+	jet_light.position = Vector3(0, -0.5, 0)
+	pack.add_child(jet_light)
+	# arms: shoulder -> elbow
+	var arms := []
+	for side in [-1.0, 1.0]:
+		var sh := _pivot(hips, Vector3(0.27 * side, 0.5, 0))
+		_limb(sh, sph.call(0.09, 8), suit, Vector3.ZERO)
+		_limb(sh, cap.call(0.07, 0.3), suit, Vector3(0, -0.15, 0))
+		var el := _pivot(sh, Vector3(0, -0.29, 0))
+		_limb(el, cap.call(0.065, 0.26), suit, Vector3(0, -0.11, 0))
+		_limb(el, box.call(Vector3(0.15, 0.04, 0.15)), trim, Vector3(0, -0.03, 0))
+		_limb(el, sph.call(0.075, 8), dark, Vector3(0, -0.26, 0))
+		arms.append([sh, el])
+	# legs: hip -> knee
+	var legs := []
+	for side in [-1.0, 1.0]:
+		var hp := _pivot(hips, Vector3(0.1 * side, -0.02, 0))
+		_limb(hp, cap.call(0.085, 0.3), suit, Vector3(0, -0.13, 0))
+		var kn := _pivot(hp, Vector3(0, -0.27, 0))
+		_limb(kn, cap.call(0.08, 0.26), suit, Vector3(0, -0.1, 0))
+		_limb(kn, box.call(Vector3(0.15, 0.05, 0.15)), trim, Vector3(0, -0.05, 0))
+		_limb(kn, box.call(Vector3(0.14, 0.09, 0.22)), dark, Vector3(0, -0.24, -0.03))
+		legs.append([hp, kn])
+	ex = {"body": body, "hips": hips, "head": head, "arms": arms, "legs": legs, "flames": flames,
+		"jet": jet_light, "chest": light}
+	# telekinesis beam from the right hand to a carried object
+	tk_mat = StandardMaterial3D.new()
+	tk_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tk_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tk_mat.albedo_color = Color(0.6, 0.9, 1.0, 0.45)
+	tk_mat.emission_enabled = true
+	tk_mat.emission = Color(0.5, 0.9, 1.0)
+	tk_mat.emission_energy_multiplier = 3.0
+	tk_beam = MeshInstance3D.new()
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.03
+	bm.bottom_radius = 0.06
 	bm.height = 1.0
-	bm.radial_segments = 24
-	bm.rings = 12
-	body.mesh = bm
-	body.scale = Vector3(0.62, 0.34, 0.7)
-	body.material_override = body_mat
-	root.add_child(body)
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.05, 0.07, 0.12)
-	glass.metallic = 0.8
-	glass.roughness = 0.08
-	var visor := MeshInstance3D.new()
-	var vm := SphereMesh.new()
-	vm.radius = 0.5
-	vm.height = 1.0
-	vm.radial_segments = 20
-	vm.rings = 10
-	visor.mesh = vm
-	visor.scale = Vector3(0.36, 0.2, 0.3)
-	visor.position = Vector3(0, 0.03, -0.24)
-	visor.material_override = glass
-	root.add_child(visor)
-	var band := MeshInstance3D.new()
-	var bandm := TorusMesh.new()
-	bandm.inner_radius = 0.3
-	bandm.outer_radius = 0.33
-	bandm.rings = 32
-	bandm.ring_segments = 6
-	band.mesh = bandm
-	band.scale = Vector3(1.0, 1.0, 1.12)
-	band.material_override = accent
-	root.add_child(band)
-	for corner in [Vector3(0.45, 0.03, 0.45), Vector3(-0.45, 0.03, 0.45),
-			Vector3(0.45, 0.03, -0.45), Vector3(-0.45, 0.03, -0.45)]:
-		var arm := MeshInstance3D.new()
-		var am := BoxMesh.new()
-		am.size = Vector3(0.06, 0.05, 0.62)
-		arm.mesh = am
-		arm.material_override = dark
-		arm.position = corner * 0.5
-		arm.rotation.y = atan2(corner.x, corner.z)
-		root.add_child(arm)
-		var rotor := MeshInstance3D.new()
-		var rm := CylinderMesh.new()
-		rm.top_radius = 0.2
-		rm.bottom_radius = 0.2
-		rm.height = 0.02
-		rm.radial_segments = 6
-		rotor.mesh = rm
-		var rmat := StandardMaterial3D.new()
-		rmat.albedo_color = Color(0.9, 0.9, 1.0, 0.35)
-		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		rotor.material_override = rmat
-		rotor.position = corner + Vector3(0, 0.05, 0)
-		root.add_child(rotor)
-		rotors.append(rotor)
-		var guard := MeshInstance3D.new()
-		var gm := TorusMesh.new()
-		gm.inner_radius = 0.2
-		gm.outer_radius = 0.24
-		gm.rings = 24
-		gm.ring_segments = 6
-		guard.mesh = gm
-		guard.material_override = body_mat
-		guard.position = corner + Vector3(0, 0.05, 0)
-		root.add_child(guard)
-	var lamp := OmniLight3D.new()
-	lamp.light_color = Color(1.0, 0.7, 0.4)
-	lamp.light_energy = 0.6
-	lamp.omni_range = 4.0
-	lamp.position = Vector3(0, -0.2, -0.2)
-	root.add_child(lamp)
-	for c in root.get_children():
-		if c is VisualInstance3D:
-			c.layers = 1 << (DRONE_LAYER - 1)
+	bm.radial_segments = 6
+	tk_beam.mesh = bm
+	tk_beam.material_override = tk_mat
+	tk_beam.visible = false
+	tk_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(tk_beam)
+	var stack: Array = [root]
+	while stack.size():
+		var n: Node = stack.pop_back()
+		if n is VisualInstance3D:
+			(n as VisualInstance3D).layers = 1 << (DRONE_LAYER - 1)
+		stack.append_array(n.get_children())
+	tk_beam.layers = 1 << (DRONE_LAYER - 1)
 	return root
+
+
+func _ground_at(x: float, z: float) -> float:
+	return _height_at(x, z) if terrain_info.size() else 0.0
+
+
+func _pose_explorer(pos: Vector3, yaw: float, carrying: bool) -> void:
+	# feet on the ground below the camera; crouch when the camera is low, hover when high
+	var g := _ground_at(pos.x, pos.z)
+	var above := pos.y - g
+	var lift := maxf(above - EYE, 0.0)
+	var crouch := clampf(above / EYE, 0.45, 1.0)
+	var flying := lift > 0.12
+	var d := 0.0
+	if last_pos != Vector3.INF:
+		d = Vector2(pos.x - last_pos.x, pos.z - last_pos.z).length()
+		if d > 3.0:
+			d = 0.0  # a jump (new world): don't spin the legs
+	last_pos = pos
+	walk_phase += d * 3.2
+	var swing := 0.0 if flying else sin(walk_phase) * minf(d * 6.0, 1.0)
+	drone.position = Vector3(pos.x, g + lift, pos.z)
+	drone.rotation = Vector3(0, yaw, 0)
+	var body: Node3D = ex["body"]
+	body.scale = Vector3(1.0, crouch, 1.0)
+	body.position.y = 0.0 if flying else absf(sin(walk_phase)) * 0.035 * minf(d * 6.0, 1.0)
+	var legs: Array = ex["legs"]
+	var arms: Array = ex["arms"]
+	for i in 2:
+		var s := 1.0 if i == 0 else -1.0
+		var hp: Node3D = legs[i][0]
+		var kn: Node3D = legs[i][1]
+		if flying:
+			hp.rotation.x = -0.25 + 0.08 * s
+			kn.rotation.x = 0.55
+		else:
+			hp.rotation.x = swing * 0.6 * s
+			kn.rotation.x = maxf(0.0, -swing * s) * 0.8 + (1.0 - crouch) * 1.4
+			hp.rotation.x -= (1.0 - crouch) * 0.9
+		var sh: Node3D = arms[i][0]
+		var el: Node3D = arms[i][1]
+		sh.rotation.z = (0.12 if not flying else 0.35) * (-s)
+		sh.rotation.x = -swing * 0.5 * s
+		el.rotation.x = -0.3
+	if carrying:  # right arm reaches out for telekinesis
+		var sh: Node3D = arms[1][0]
+		var el: Node3D = arms[1][1]
+		sh.rotation.x = -1.3
+		sh.rotation.z = 0.0
+		el.rotation.x = -0.15
+	for f in ex["flames"]:
+		(f as Node3D).visible = flying
+		(f as Node3D).scale = Vector3(1, 0.8 + 0.3 * sin(frame * 1.7), 1)
+	(ex["jet"] as OmniLight3D).light_energy = 1.2 if flying else 0.0
 
 
 # --- networking -----------------------------------------------------------------
@@ -301,8 +415,6 @@ func _process(_dt: float) -> void:
 		cloud_root.position += Vector3(0.35, 0, 0.12) * _dt
 		if cloud_root.position.x > 60.0:
 			cloud_root.position = Vector3.ZERO
-	for i in rotors.size():
-		rotors[i].rotation.y += 0.9 if i % 2 == 0 else -0.9
 	if peer == null:
 		if server.is_connection_available():
 			peer = server.take_connection()
@@ -375,6 +487,8 @@ func _load_world(m: Dictionary) -> void:
 	instances.clear()
 	var t: Dictionary = m["terrain"]
 	var base = m.get("base")
+	terrain_info = {"res": int(t["res"]), "cell": float(t["size"]) / float(int(t["res"]) - 1), "h": t["heights"]}
+	last_pos = Vector3.INF
 	if base:
 		_use_base(str(base["name"]), base["offset"])
 	else:
@@ -1035,11 +1149,14 @@ func _apply_view(m: Dictionary) -> void:
 	var yaw := float(a["heading"])
 	agent_cam.position = pos + Vector3(0, -0.05, 0)
 	agent_cam.rotation = Vector3(deg_to_rad(float(a.get("pitch", -10.0))), yaw, 0.0)
-	drone.position = pos
-	drone.rotation = Vector3(0, yaw, 0)
+	var carrying := false
+	for s in m["instances"]:
+		if s.size() > 6 and bool(s[6]):
+			carrying = true
+	_pose_explorer(pos, yaw, carrying)
 	var back := Vector3(sin(yaw), 0, cos(yaw))
-	chase_cam.position = pos + back * 6.5 + Vector3(0, 3.0, 0)
-	chase_cam.look_at(pos + Vector3(0, 0.3, 0) - back * 2.0, Vector3.UP)
+	chase_cam.position = pos + back * 3.8 + Vector3(0, 1.3, 0)
+	chase_cam.look_at(pos + Vector3(0, -0.35, 0) - back * 2.2, Vector3.UP)
 
 	var e: Dictionary = m["env"]
 	var top := _col(e["sky_top"])
@@ -1066,6 +1183,7 @@ func _apply_view(m: Dictionary) -> void:
 		cloud_mat.set_shader_parameter("sky_tint", horizon.lerp(top, 0.4))
 		cloud_mat.set_shader_parameter("night", 1.0 if night else 0.0)
 
+	tk_beam.visible = false
 	for s in m["instances"]:
 		var d = instances.get(int(s[0]))
 		if d == null:
@@ -1077,7 +1195,27 @@ func _apply_view(m: Dictionary) -> void:
 		mat.set_shader_parameter("glow", (1.3 if night else 0.8) if glow else 0.0)
 		var halo: OmniLight3D = d["halo"]
 		halo.light_energy = (1.4 if night else 0.5) if glow else 0.0
-		_place(d, float(s[3]), float(s[4]), float(s[5]), d["scale"] * (0.6 if dep else 1.0))
+		var held: bool = s.size() > 6 and bool(s[6])
+		if held:
+			# telekinesis: float it ahead and to the right, bobbing, with a beam from the hand
+			var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
+			var right := Vector3(cos(yaw), 0, -sin(yaw))
+			var hs: float = d["scale"] * 0.4
+			var hold := pos + fwd * 1.7 + right * 0.85 + Vector3(0, -0.7 + 0.06 * sin(frame * 0.15), 0)
+			_place(d, hold.x, hold.y - hs * d["h"] * 0.5, hold.z, hs)
+			var hand := (drone as Node3D).global_position + Vector3(0, 0.95 * (ex["body"] as Node3D).scale.y, 0) + right * 0.3 + fwd * 0.35
+			var mid := (hand + hold) * 0.5
+			tk_beam.visible = true
+			tk_beam.global_position = mid
+			var dir := (hold - hand)
+			tk_beam.scale = Vector3(1, dir.length(), 1)
+			tk_beam.look_at(hold, Vector3.UP if absf(dir.normalized().y) < 0.95 else Vector3.RIGHT)
+			tk_beam.rotate_object_local(Vector3.RIGHT, PI / 2)
+			tk_mat.albedo_color = Color(d["color"].r, d["color"].g, d["color"].b, 0.45)
+			tk_mat.emission = d["color"]
+			(d["mat"] as ShaderMaterial).set_shader_parameter("glow", 0.9)
+		else:
+			_place(d, float(s[3]), float(s[4]), float(s[5]), d["scale"] * (0.6 if dep else 1.0))
 
 	if m.has("hud"):
 		hud.text = str(m["hud"])

@@ -150,7 +150,7 @@ def _sys_prompt(labeled: bool) -> str:
     else:
         senses = """- four internal sensor channels ch0..ch3 (0 to 1). Their meanings are unknown: work out which
   ones matter and which direction is good for you."""
-    return f"""You are the mind of a small hover drone that has just activated on an unknown world.
+    return f"""You are the mind of a small explorer in a spacesuit with a jetpack, just landed on an unknown world.
 You know nothing about this world: its objects, materials, sky and physical laws are unfamiliar,
 and things may not behave the way they would on Earth.
 
@@ -168,12 +168,13 @@ Each step you receive:
 
 Each step you choose ONE action with these fields:
 - turn: degrees to rotate before moving (-180..180, positive = left)
-- forward: metres to fly forward (-3..3, negative = backwards)
+- forward: metres to move forward (-3..3, negative = backwards)
 - right: metres to strafe sideways (-3..3, negative = left)
-- up: metres to climb (-2..2, negative = descend; minimum altitude 0.3 m means landed)
+- up: metres to climb with the jetpack (-2..2, negative = descend). Altitude is your eye height above
+  the ground: about 1.2 m is standing and walking, more is jetpack flight, 0.45 m or less is crouching
 - tilt: camera pitch in degrees (-80 looks down, 0 is level, 30 looks up)
-- interact: "none", "touch" (touch the nearest object within about 2 m), "grab" (lift it and carry it
-  beneath you), or "drop" (set down what you carry)
+- interact: "none", "touch" (touch the nearest object within about 2 m), "grab" (lift it by telekinesis
+  and carry it beside you), or "drop" (set down what you carry)
 
 Work like a careful scientist: form hypotheses, run small experiments (change one thing at a time),
 and keep your notebook up to date with what you have learned. Refer to objects by colour and shape,
