@@ -60,3 +60,25 @@ heightfield. On it, 18/20 seeds validate (invalid: 7, 9). Laws per seed are iden
   the schema, the budget is 1200 tokens, and truncated replies keep their action.
 - **Seed 3, 150 steps after the fix:** survived with no damage, 0 agent errors, moved 19 m, never touched an object.
   Probe balanced accuracy was 0.41, around chance.
+
+## Meadow planets and the explorer, 2026-12-03
+
+Default worlds are now open planets in four biomes with an explorer avatar (walks, jetpack, telekinesis);
+the cave basin is `--base alien_cave`. 18/20 seeds validate on each (meadow invalid: 1, 14; cave: 7, 9).
+Qwen3-VL 8B, 150 steps, labeled senses:
+
+| Run | Harness | Survived | Touches | Probe bal. acc. | What happened |
+|---|---|---|---|---|---|
+| seed 6 | before | 120 | 0 | 0.33 | Circled (turn -30, forward 0.5 every step); 41 touches out of reach; wrote "all structures are non-interactive" |
+| seed 11 | before | 50 | 1 | 0.32 | Brushed a violet coral (heat +0.29) on a hot day; hull fell 0.027/step for 25 steps while it wrote "no hull degradation" |
+| seed 11 | after | 50 | 1 | 0.37 | Noticed "hull continues to degrade (-0.018/step)" and tested altitude, never linked it to temperature 0.86 |
+| seed 6 | after | 150 | 0 | 0.33 | Survived; still never approached an object to within reach |
+
+Harness changes between the runs: a missed touch/grab says how far the nearest object is; a note appears
+after 4 identical actions; a "BODY ALERTS" line names any sense changing by 0.01+/step (interoception, like
+pain). The safe temperature range is still not revealed.
+
+**Takeaways.** The alerts fixed perception (it now sees the damage) but not inference: it tests the variable it
+controls (altitude) instead of the one that is visibly abnormal (temperature), and seed 11's fix, finding the
+cooling cyan vent within ~35 steps, needs exploration it never does. Approaching objects to within 2 m remains the
+main bottleneck: in four runs it made one (accidental) contact.
