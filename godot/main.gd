@@ -33,6 +33,7 @@ var cloud_mat: ShaderMaterial = null
 var accent_shift := 0.4
 var base_root: Node3D = null  # hand-made scene used as terrain; kept between loads
 var base_name := ""
+var base_mats := {}  # StandardMaterial3D -> may glow at night
 var base_props: Array = []  # [Node3D, Vector2 world xz] scene plants/crystals, hidden near objects
 var sun: DirectionalLight3D
 var agent_vp: SubViewport
@@ -573,6 +574,7 @@ func _use_base(name: String, offset: Array) -> void:
 		base_root.queue_free()
 		base_root = null
 	base_props.clear()
+	base_mats.clear()
 	base_name = name
 	# textured hand-made scenes are brighter than the pastel terrain: calmer exposure and fog
 	env.adjustment_enabled = true
@@ -604,6 +606,15 @@ func _use_base(name: String, offset: Array) -> void:
 		if n is MeshInstance3D:
 			var mi := n as MeshInstance3D
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			# the scene's materials are self-lit (emissive = base colour), which ignores the sun and
+			# night. Light the ground normally; let only glowing materials (crystals) glow, at night.
+			for si in mi.mesh.get_surface_count():
+				var mat := mi.mesh.surface_get_material(si)
+				if mat is StandardMaterial3D and not base_mats.has(mat):
+					var sm := mat as StandardMaterial3D
+					base_mats[sm] = sm.has_meta("uw_glow") or str(sm.resource_name).ends_with("_1_3")
+					sm.roughness = 0.95
+					sm.metallic_specular = 0.1
 		stack.append_array(n.get_children())
 
 
@@ -1170,6 +1181,10 @@ func _apply_view(m: Dictionary) -> void:
 	env.ambient_light_energy = lerpf(0.55, 0.85, dayness)
 	RenderingServer.global_shader_parameter_set("uw_shade", amb)
 	RenderingServer.global_shader_parameter_set("uw_night", 1.0 - dayness)
+	for bm in base_mats:
+		var sm := bm as StandardMaterial3D
+		sm.emission_enabled = base_mats[bm]
+		sm.emission_energy_multiplier = lerpf(0.05, 0.9, 1.0 - dayness)
 	sun.light_color = _col(e["light_color"])
 	sun.light_energy = float(e["light_energy"])
 	sun.rotation = Vector3(-deg_to_rad(float(e["light_elev"])), deg_to_rad(float(e["light_azim"])), 0)
