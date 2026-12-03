@@ -1169,15 +1169,17 @@ func _apply_view(m: Dictionary) -> void:
 	var back := Vector3(sin(yaw), 0, cos(yaw))
 	# chase camera: back off less if an object would be in the way, and never go inside a hill
 	var dist := 3.8
+	var lift := 0.0
 	for d in instances.values():
 		var n: Node3D = d["node"]
-		var r: float = float(d["scale"]) * 0.75 + 0.3
+		var r: float = float(d["scale"]) * 0.6 + 0.25
 		for k in 8:
 			var t := 1.0 + k * 0.4
 			var q := pos + back * t
 			if Vector2(q.x - n.position.x, q.z - n.position.z).length() < r and t < dist:
-				dist = maxf(t - r, 1.2)
-	var cp := pos + back * dist + Vector3(0, 1.3 * dist / 3.8 + 0.2, 0)
+				dist = maxf(t - r * 0.5, 2.6)  # come in a little ...
+				lift = maxf(lift, n.position.y + float(d["scale"]) * float(d["h"]) * 0.5 - pos.y + 0.8)  # ... and look over it
+	var cp := pos + back * dist + Vector3(0, 1.3 + clampf(lift, 0.0, 2.5), 0)
 	cp.y = maxf(cp.y, _ground_at(cp.x, cp.z) + 0.9)
 	chase_cam.position = cp
 	chase_cam.look_at(pos + Vector3(0, -0.35, 0) - back * 2.2, Vector3.UP)
