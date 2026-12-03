@@ -90,3 +90,8 @@ right hypothesis but acted on it with 0.1 m steps (49 of 91 actions), so it neve
 treats a step as cheap per metre. Days last 80-140 steps, but it covers about 0.3 m per step against a 3 m limit, so
 a whole day passes within a few metres. The prompt now says that time passes per step and that open ground
 should be crossed in 2-3 m strides.
+
+**Specimens restyled (2026-12-03).** The seven specimen kinds are now drawn with Stylized Nature MegaKit models,
+recoloured in their kind colour, instead of procedural shapes. They are also about 35% taller, so they stand out of
+the grass. Height feeds the simulator (carry offset, rangefinder centre), so validation shifted: 19/20 meadow seeds
+now validate (invalid: 1). Runs above predate this change.

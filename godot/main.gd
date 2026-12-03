@@ -8,8 +8,7 @@ extends Node3D
 ## Protocol: 4-byte big-endian length + UTF-8 JSON, both directions.
 ## It holds no game rules: Python is the single source of truth for world state.
 
-const SHAPE_HEIGHT := {"totem": 1.3, "vent": 0.8, "pod": 1.2, "obelisk": 1.6,
-	"coral": 1.3, "arch": 1.15, "urchin": 1.0}
+const SHAPE_HEIGHT := {"totem": 1.8, "vent": 1.1, "pod": 1.6, "obelisk": 2.1, "coral": 1.8, "arch": 1.6, "urchin": 1.15}
 const DRONE_LAYER := 2
 
 var server := TCPServer.new()
@@ -540,15 +539,9 @@ func _load_world(m: Dictionary) -> void:
 	for inst in m["instances"]:
 		var k = kinds[int(inst["kind"])]
 		var shape: String = k["shape"]
-		var mi := MeshInstance3D.new()
-		mi.mesh = _make_mesh(shape)
 		var col := _col(k["color"])
-		var mat := ShaderMaterial.new()
-		mat.shader = OBJECT_SHADER
-		mat.set_shader_parameter("base", col)
-		mat.set_shader_parameter("metal", float(k.get("metallic", 0.0)))
-		mi.material_override = mat
-		mi.rotation = Vector3(0, float(inst["rot"]), 0)
+		var h := float(SHAPE_HEIGHT.get(shape, 1.0))
+		var mi := _make_specimen(shape, col, h * float(k["scale"]), float(inst["rot"]))
 		world_root.add_child(mi)
 		var halo := OmniLight3D.new()
 		halo.light_color = col
@@ -556,8 +549,8 @@ func _load_world(m: Dictionary) -> void:
 		halo.light_energy = 0.0
 		halo.shadow_enabled = false
 		mi.add_child(halo)
-		var d := {"node": mi, "mat": mat, "color": col, "scale": float(k["scale"]),
-			"h": float(SHAPE_HEIGHT.get(shape, 1.0)), "halo": halo, "glow": 0.0}
+		var d := {"node": mi, "mats": mi.get_meta("mats"), "color": col, "scale": float(k["scale"]),
+			"h": h, "halo": halo, "glow": 0.0}
 		instances[int(inst["id"])] = d
 		_place(d, float(inst["x"]), float(inst["y"]), float(inst["z"]), d["scale"])
 	if base_root:
@@ -645,12 +638,35 @@ func _clear_props_near(points: Array) -> void:
 
 
 func _place(d: Dictionary, x: float, base_y: float, z: float, s: float) -> void:
-	var node: MeshInstance3D = d["node"]
+	var node: Node3D = d["node"]
 	node.scale = Vector3(s, s, s)
 	node.position = Vector3(x, base_y + s * d["h"] * 0.5 - 0.05, z)
 
 
-# ---- alien specimen models -------------------------------------------------------
+# ---- specimens: the objects that carry the hidden laws ----------------------------
+# Each kind is drawn with a Stylized Nature MegaKit model (the same textured, recoloured style as
+# the scenery), in its kind colour. The scenery never uses these models, so specimens stay
+# recognisable (except mushrooms, which grow only giant in fungal groves). Node origin is the model's vertical centre, height h = SHAPE_HEIGHT[shape].
+const SPECIMEN_MODELS := {"totem": "meadow/Flower_4_Single", "vent": "meadow/Plant_1",
+	"pod": "meadow/Mushroom_Common", "obelisk": "space/rock_crystalsLargeA", "coral": "meadow/DeadTree_1",
+	"arch": "meadow/TwistedTree_4", "urchin": "meadow/Bush_Common_Flowers"}
+
+
+func _make_specimen(shape: String, col: Color, world_h: float, rot: float) -> Node3D:
+	var h := float(SHAPE_HEIGHT.get(shape, 1.0))
+	var name: String = SPECIMEN_MODELS.get(shape, "meadow/Bush_Common_Flowers")
+	var root := Node3D.new()
+	root.rotation = Vector3(0, rot, 0)
+	var xf := _fit(name, h, 0.0, Vector3(0, -h * 0.5, 0))
+	var before := flora_mats.size()
+	for n in _model_mms({name: [[xf, col, world_h, rot * 3.0]]}, 0.7,
+			{"accent_shift": 0.0, "stem_sat": 0.85, "stem_val": 0.62}):
+		root.add_child(n)
+	root.set_meta("mats", flora_mats.slice(before))
+	return root
+
+
+# ---- procedural alien specimen meshes (unused since specimens use models; kept for reference) --
 # Built here (faceted, flat-shaded) so every kind shares one style and has a distinct
 # silhouette. Each mesh spans y in [-h/2, h/2] with h = SHAPE_HEIGHT[shape].
 var _mv := PackedVector3Array()
@@ -1300,9 +1316,9 @@ func _apply_view(m: Dictionary) -> void:
 			continue
 		var dep: bool = s[1]
 		var glow: bool = s[2]
-		var mat: ShaderMaterial = d["mat"]
-		mat.set_shader_parameter("dim", 1.0 if dep else 0.0)
-		mat.set_shader_parameter("glow", (1.3 if night else 0.8) if glow else 0.0)
+		for mat: ShaderMaterial in d["mats"]:
+			mat.set_shader_parameter("dim", 1.0 if dep else 0.0)
+			mat.set_shader_parameter("cue_glow", (1.0 if night else 0.6) if glow else 0.0)
 		var halo: OmniLight3D = d["halo"]
 		halo.light_energy = (1.4 if night else 0.5) if glow else 0.0
 		var held: bool = s.size() > 6 and bool(s[6])
@@ -1323,7 +1339,8 @@ func _apply_view(m: Dictionary) -> void:
 			tk_beam.rotate_object_local(Vector3.RIGHT, PI / 2)
 			tk_mat.albedo_color = Color(d["color"].r, d["color"].g, d["color"].b, 0.6)
 			tk_mat.emission = d["color"]
-			(d["mat"] as ShaderMaterial).set_shader_parameter("glow", 0.9)
+			for mat: ShaderMaterial in d["mats"]:
+				mat.set_shader_parameter("cue_glow", 0.7)
 		else:
 			_place(d, float(s[3]), float(s[4]), float(s[5]), d["scale"] * (0.6 if dep else 1.0))
 

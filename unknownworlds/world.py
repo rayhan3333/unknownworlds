@@ -22,7 +22,7 @@ SHAPES = ("totem", "vent", "pod", "obelisk", "coral", "arch", "urchin")
 # names used before the themed models; old saved worlds are mapped on load
 OLD_SHAPES = dict(zip(("cube", "pyramid", "ball", "pillar", "wedge", "ring", "spike"), SHAPES))
 # unscaled object heights (must match godot/main.gd)
-SHAPE_HEIGHT = {"totem": 1.3, "vent": 0.8, "pod": 1.2, "obelisk": 1.6, "coral": 1.3, "arch": 1.15, "urchin": 1.0}
+SHAPE_HEIGHT = {"totem": 1.8, "vent": 1.1, "pod": 1.6, "obelisk": 2.1, "coral": 1.8, "arch": 1.6, "urchin": 1.15}
 ROLES = ("energy", "repair", "thermal", "contam_hazard", "touch_hazard", "physics")
 SAFE_HEAT = (0.25, 0.75)
 
@@ -322,7 +322,7 @@ FLORA_MODELS = {
     "cactus": ["nature/cactus_tall", "nature/cactus_short"],
     "shrub": ["nature/plant_bushLarge", "nature/plant_bushDetailed", "nature/plant_bushLargeTriangle",
               "nature/plant_flatTall"],
-    "crystal": ["space/rock_crystals", "space/rock_crystalsLargeA", "space/rock_crystalsLargeB"],
+    "crystal": ["space/rock_crystals", "space/rock_crystalsLargeB"],
 }
 # (category, height range in metres, plants per patch)
 FLORA_SIZES = {"tree": (3.2, 5.5, (1, 3)), "mushroom": (0.7, 1.9, (3, 9)), "cactus": (0.9, 2.2, (2, 6)),
@@ -341,17 +341,20 @@ CLOUD_MODELS = ["clouds/cloud_0", "clouds/cloud_1", "clouds/cloud_2", "clouds/cl
 
 # Open "meadow" planets: Quaternius Stylized Nature MegaKit (CC0), recoloured per world into
 # vivid alien palettes. (category, models, height range m, plants per patch, spacing m)
+# Scenery only: the models used for specimens (see SPECIMEN_MODELS in godot/main.gd) are left out so
+# the objects with laws never blend into the plants around them. The one shared model, Mushroom_Common,
+# grows only in fungal groves and only giant (scale 2.4), far bigger than any specimen.
 MEADOW_FLORA = [
     ("conifer", ["meadow/Pine_1", "meadow/Pine_2", "meadow/Pine_3", "meadow/Pine_4", "meadow/Pine_5"],
      (6.0, 11.0), (2, 5), 3.5),
     ("tree", ["meadow/CommonTree_1", "meadow/CommonTree_2", "meadow/CommonTree_3", "meadow/TwistedTree_1",
               "meadow/TwistedTree_3"], (4.5, 8.0), (1, 3), 3.5),
-    ("giant", ["meadow/Plant_1_Big", "meadow/Fern_1"], (1.1, 2.0), (2, 5), 2.2),
+    ("giant", ["meadow/Fern_1"], (1.1, 2.0), (2, 5), 2.2),
     ("bloom", ["meadow/Flower_3_Group", "meadow/Flower_4_Group"], (0.9, 1.8), (3, 7), 1.4),
-    ("shroom", ["meadow/Mushroom_Common", "meadow/Mushroom_Laetiporus"], (0.9, 2.6), (2, 6), 1.5),
-    ("bush", ["meadow/Bush_Common", "meadow/Bush_Common_Flowers"], (0.9, 1.6), (3, 7), 1.5),
-    ("titan", ["meadow/Flower_3_Group", "meadow/Flower_4_Group", "meadow/Plant_1_Big"], (2.6, 4.2), (1, 3), 3.0),
-    ("crystal", ["space/rock_crystals", "space/rock_crystalsLargeA", "space/rock_crystalsLargeB"],
+    ("shroom", ["meadow/Mushroom_Common"], (0.9, 2.6), (2, 6), 1.5),
+    ("bush", ["meadow/Bush_Common"], (0.9, 1.6), (3, 7), 1.5),
+    ("titan", ["meadow/Flower_3_Group", "meadow/Flower_4_Group"], (2.6, 4.2), (1, 3), 3.0),
+    ("crystal", ["space/rock_crystals", "space/rock_crystalsLargeB"],
      (1.2, 3.2), (2, 6), 1.8),
     ("spire", ["nature/stone_tallA", "nature/stone_tallB", "nature/stone_tallC", "nature/stone_tallG"],
      (2.5, 6.0), (1, 3), 2.5),
@@ -360,11 +363,11 @@ FLORA_BY_CAT = {c[0]: c for c in MEADOW_FLORA}
 # Biomes: which plant categories grow, which are the big "landmark" ones, how many landmark /
 # understorey patches, how thick the grass is, and how saturated the ground is.
 BIOMES = {
-    "meadow": dict(big=["conifer", "tree", "titan"], small=["giant", "bloom", "shroom", "bush"], patches=(12, 22),
+    "meadow": dict(big=["conifer", "tree", "titan"], small=["giant", "bloom", "bush"], patches=(12, 22),
                    density=(3.5, 4.5), grass_h=(0.35, 0.6), rocks=70, ground_sat=1.0, scale={}),
     "fungal": dict(big=["shroom", "titan"], small=["giant", "bloom", "bush"], patches=(14, 20),
                    density=(3.0, 4.0), grass_h=(0.3, 0.45), rocks=50, ground_sat=1.0, scale={"shroom": 2.4}),
-    "barrens": dict(big=["spire"], small=["giant", "shroom", "bush"], patches=(12, 10),
+    "barrens": dict(big=["spire"], small=["giant", "bloom", "bush"], patches=(12, 10),
                     density=(1.4, 2.0), grass_h=(0.2, 0.35), rocks=150, ground_sat=0.35, scale={"spire": 1.2}),
     "taiga": dict(big=["conifer"], small=["bush", "giant", "bloom"], patches=(22, 14),
                   density=(3.0, 4.0), grass_h=(0.4, 0.65), rocks=80, ground_sat=0.9, scale={"conifer": 1.15}),

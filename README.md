@@ -18,8 +18,10 @@ them out before its body fails.
   giant recoloured plants, chunky clouds and a faceted nebula sky at night, all under one shared
   stylized lighting model. `--base alien_cave` uses a hand-made alien basin instead.
 - The explorer walks, flies on its jetpack and carries objects by telekinesis.
-- The objects to experiment on are seven alien specimens (totem, vent, pod, obelisk, coral, arch,
-  urchin). Each seed gives every kind a colour and a randomly assigned role, so looks never give it away.
+- The objects to experiment on are seven kinds of alien flora drawn from the same art kit as the scenery
+  (internally totem, vent, pod, obelisk, coral, arch, urchin: a flower spike, a rosette, a mushroom cluster,
+  a crystal, a bare coral tree, a blossom tree and a flowering bush). Scenery never uses these models.
+  Each seed gives every kind a colour and a randomly assigned role, so looks never give it away.
 - Every world is validated: an oracle survives, random play dies, and hovering in place dies.
 - Agents are scored on survival plus a post-episode quiz about what each object does.
 

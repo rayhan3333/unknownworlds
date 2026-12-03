@@ -25,6 +25,12 @@ uniform float grad = 0.0;
 // big plants dissolve (dithered) when a camera gets inside them, instead of filling the view
 uniform float near_fade = 0.0;
 uniform vec3 root_col : source_color = vec3(0.2);
+// specimens (the objects with hidden laws): bark takes on the species colour too, a pulsing
+// law-cue glow, and a faded, darker look while depleted
+uniform float stem_sat = 0.32;
+uniform float stem_val = 0.42;
+uniform float cue_glow = 0.0;
+uniform float dim = 0.0;
 
 varying vec3 tint;
 varying float hfrac;
@@ -99,13 +105,14 @@ void fragment() {
 		c = hsv2rgb(vec3(fract(hue), sat, val));
 	} else if (role == 1) {
 		// stems and bark: a dark, muted version of the species hue, keeping the bark texture
-		c = hsv2rgb(vec3(fract(target.x + 0.06), 0.32, 0.42)) * mix(0.7, 1.25, (detail - 0.45) / 0.95);
+		c = hsv2rgb(vec3(fract(target.x + 0.06), stem_sat, stem_val)) * mix(0.7, 1.25, (detail - 0.45) / 0.95);
 	} else if (role == 2) {
 		c = hue_rotate(tint, accent_shift) * mix(0.8, 1.1, (detail - 0.45) / 0.95);
 		glow = 1.1;
 	} else {
 		c = tint * shade;
 	}
+	c *= 1.0 - dim * 0.55;
 	ALBEDO = c;
 	if (near_fade > 0.0) {
 		float d = length(wpos - CAMERA_POSITION_WORLD);
@@ -123,7 +130,8 @@ void fragment() {
 	ROUGHNESS = 0.95;
 	SPECULAR = role == 2 ? 0.25 : 0.05;
 	// accents (flowers, caps, crystals) glow only at night; everything else is lit, not self-lit
-	EMISSION = c * glow * uw_night + uw_rim_emission(c, NORMAL, VIEW);
+	float pulse = 0.75 + 0.25 * sin(TIME * 3.0);
+	EMISSION = c * glow * uw_night * (1.0 - dim) + c * cue_glow * 1.6 * pulse + uw_rim_emission(c, NORMAL, VIEW);
 	// thin leaves: light passes through, so back faces are not black
 	BACKLIGHT = role == 0 ? c * 0.35 : vec3(0.0);
 }
