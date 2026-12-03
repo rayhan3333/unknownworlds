@@ -75,12 +75,13 @@ func _setup_scene(agent_size: Vector2i) -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.8
+	# one sky-tinted ambient colour for every material (custom shaders and imported scenes alike),
+	# so shaded sides everywhere get the same colourful tint instead of mixed greys
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.3
-	env.tonemap_white = 1.6
+	env.tonemap_exposure = 1.0
+	env.tonemap_white = 2.2
 	env.glow_enabled = true
 	env.glow_intensity = 0.7
 	env.glow_strength = 1.1
@@ -88,8 +89,9 @@ func _setup_scene(agent_size: Vector2i) -> void:
 	env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.ssao_enabled = true
-	env.ssao_radius = 1.4
-	env.ssao_intensity = 1.2
+	env.ssao_radius = 1.0
+	env.ssao_intensity = 0.9
+	env.ssao_light_affect = 0.0
 	env.ssil_enabled = false
 	env.fog_enabled = true
 	env.fog_density = 0.0045
@@ -334,8 +336,8 @@ func _make_explorer() -> Node3D:
 	tk_mat.emission_energy_multiplier = 3.0
 	tk_beam = MeshInstance3D.new()
 	var bm := CylinderMesh.new()
-	bm.top_radius = 0.03
-	bm.bottom_radius = 0.06
+	bm.top_radius = 0.06
+	bm.bottom_radius = 0.1
 	bm.height = 1.0
 	bm.radial_segments = 6
 	tk_beam.mesh = bm
@@ -573,9 +575,8 @@ func _use_base(name: String, offset: Array) -> void:
 	base_props.clear()
 	base_name = name
 	# textured hand-made scenes are brighter than the pastel terrain: calmer exposure and fog
-	env.tonemap_exposure = 1.1 if name == "" else 0.95
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.2 if name == "" else 1.0
+	env.adjustment_saturation = 1.15 if name == "" else 1.05
 	env.fog_density = 0.0045 if name == "" else 0.0025
 	env.fog_aerial_perspective = 0.35 if name == "" else 0.2
 	if name == "":
@@ -1162,7 +1163,13 @@ func _apply_view(m: Dictionary) -> void:
 	var top := _col(e["sky_top"])
 	var horizon := _col(e["sky_horizon"])
 	env.fog_light_color = horizon
-	env.ambient_light_energy = float(e["ambient"]) * (1.0 if base_name == "" else 0.75)
+	# bright, sky-tinted fill light; a little dimmer (but still readable) at night
+	var dayness := clampf((float(e["light_energy"]) - 0.4) / 1.15, 0.0, 1.0)
+	var amb := horizon.lerp(top, 0.55).lerp(Color.WHITE, 0.35)
+	env.ambient_light_color = amb
+	env.ambient_light_energy = lerpf(0.55, 0.85, dayness)
+	RenderingServer.global_shader_parameter_set("uw_shade", amb)
+	RenderingServer.global_shader_parameter_set("uw_night", 1.0 - dayness)
 	sun.light_color = _col(e["light_color"])
 	sun.light_energy = float(e["light_energy"])
 	sun.rotation = Vector3(-deg_to_rad(float(e["light_elev"])), deg_to_rad(float(e["light_azim"])), 0)
@@ -1211,7 +1218,7 @@ func _apply_view(m: Dictionary) -> void:
 			tk_beam.scale = Vector3(1, dir.length(), 1)
 			tk_beam.look_at(hold, Vector3.UP if absf(dir.normalized().y) < 0.95 else Vector3.RIGHT)
 			tk_beam.rotate_object_local(Vector3.RIGHT, PI / 2)
-			tk_mat.albedo_color = Color(d["color"].r, d["color"].g, d["color"].b, 0.45)
+			tk_mat.albedo_color = Color(d["color"].r, d["color"].g, d["color"].b, 0.6)
 			tk_mat.emission = d["color"]
 			(d["mat"] as ShaderMaterial).set_shader_parameter("glow", 0.9)
 		else:

@@ -2,6 +2,7 @@
 // broad colour variation and wrapped (soft) diffuse lighting.
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://shaders/stylized.gdshaderinc"
 
 uniform vec3 low_col : source_color;
 uniform vec3 high_col : source_color;
@@ -44,13 +45,11 @@ void fragment() {
 	vec2 rp = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * wpos.xz;
 	c *= 0.96 + 0.08 * (vnoise(rp * 0.9) * 0.6 + vnoise(rp * 2.3) * 0.4);  // soft grain
 	ALBEDO = c;
-	EMISSION = c * fill_col * fill;
-	ROUGHNESS = 0.95;
-	SPECULAR = 0.15;
+	EMISSION = uw_rim_emission(c, NORMAL, VIEW) * 0.5;
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.05;
 }
 
 void light() {
-	float ndl = dot(NORMAL, LIGHT);
-	float wrap = clamp((ndl + 0.6) / 1.6, 0.0, 1.0);
-	DIFFUSE_LIGHT += wrap * ATTENUATION * LIGHT_COLOR / PI;
+	uw_light(NORMAL, LIGHT, ATTENUATION, LIGHT_COLOR, DIFFUSE_LIGHT, 0.15);
 }

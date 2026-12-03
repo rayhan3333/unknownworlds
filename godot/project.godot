@@ -23,3 +23,18 @@ window/dpi/allow_hidpi=false
 
 renderer/rendering_method="forward_plus"
 anti_aliasing/quality/msaa_3d=1
+
+[shader_globals]
+
+uw_shade={
+"type": "color",
+"value": Color(0.55, 0.6, 0.9, 1)
+}
+uw_rim={
+"type": "float",
+"value": 0.1
+}
+uw_night={
+"type": "float",
+"value": 0.0
+}

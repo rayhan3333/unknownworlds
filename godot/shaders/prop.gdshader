@@ -7,6 +7,7 @@
 // INSTANCE_CUSTOM.x = plant height (for sway), .y = sway phase.
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords;
+#include "res://shaders/stylized.gdshaderinc"
 
 uniform int role = 0;
 uniform vec3 base_col : source_color = vec3(1.0);
@@ -72,7 +73,7 @@ void fragment() {
 		c = mix(tint * 0.45, base_col * vec3(0.55, 0.45, 0.5), 0.35);
 	} else if (role == 2) {
 		c = hue_rotate(tint, accent_shift);
-		glow = 0.12 + night * 1.1;
+		glow = 1.1;
 	} else {
 		c = tint * shade;
 	}
@@ -81,13 +82,14 @@ void fragment() {
 		ALPHA = alpha;
 		ALPHA_SCISSOR_THRESHOLD = 0.5;
 	}
-	ROUGHNESS = role == 2 ? 0.35 : 0.85;
-	SPECULAR = role == 2 ? 0.5 : 0.2;
-	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	EMISSION = c * (glow + fres * 0.12);
+	ROUGHNESS = 0.95;
+	SPECULAR = role == 2 ? 0.25 : 0.05;
+	// accents (flowers, caps, crystals) glow only at night; everything else is lit, not self-lit
+	EMISSION = c * glow * uw_night + uw_rim_emission(c, NORMAL, VIEW);
+	// thin leaves: light passes through, so back faces are not black
+	BACKLIGHT = role == 0 ? c * 0.35 : vec3(0.0);
 }
 
 void light() {
-	float wrap = clamp((dot(NORMAL, LIGHT) + 0.5) / 1.5, 0.0, 1.0);
-	DIFFUSE_LIGHT += wrap * ATTENUATION * LIGHT_COLOR / PI;
+	uw_light(NORMAL, LIGHT, ATTENUATION, LIGHT_COLOR, DIFFUSE_LIGHT, role == 0 ? 0.35 : 0.1);
 }

@@ -363,8 +363,8 @@ BIOMES = {
                    density=(3.5, 4.5), grass_h=(0.35, 0.6), rocks=70, ground_sat=1.0, scale={}),
     "fungal": dict(big=["shroom", "tree"], small=["giant", "bloom", "bush"], patches=(14, 20),
                    density=(3.0, 4.0), grass_h=(0.3, 0.45), rocks=50, ground_sat=1.0, scale={"shroom": 2.4}),
-    "barrens": dict(big=["spire", "crystal"], small=["crystal", "giant", "shroom"], patches=(10, 14),
-                    density=(1.2, 1.8), grass_h=(0.2, 0.35), rocks=150, ground_sat=0.55, scale={"crystal": 1.3}),
+    "barrens": dict(big=["spire"], small=["giant", "shroom", "bush"], patches=(12, 10),
+                    density=(1.4, 2.0), grass_h=(0.2, 0.35), rocks=150, ground_sat=0.6, scale={"spire": 1.2}),
     "taiga": dict(big=["conifer"], small=["bush", "giant", "bloom"], patches=(22, 14),
                   density=(3.0, 4.0), grass_h=(0.4, 0.65), rocks=80, ground_sat=0.9, scale={"conifer": 1.15}),
 }
