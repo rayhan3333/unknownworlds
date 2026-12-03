@@ -250,6 +250,13 @@ class OllamaAgent:
                 f"camera tilt {i['camera_tilt_deg']:.0f} deg, position east {i['position_m'][0]:+.1f} m "
                 f"north {i['position_m'][1]:+.1f} m, carrying: {'yes' if i['carrying'] else 'no'}")
 
+    def _repeat_warning(self) -> str:
+        # small models fall into loops (e.g. the same turn+move every step, which just circles)
+        acts = [line.split(" -> ")[0].split(" ", 1)[-1] for line in list(self.recent)[-4:]]
+        if len(acts) == 4 and len(set(acts)) == 1:
+            return "Note: you have repeated exactly the same action 4 times; consider doing something different.\n"
+        return ""
+
     def act(self, obs: dict) -> dict:
         if obs.get("last_action") is not None:
             line = (f"t={obs['step']} {_fmt_action(obs['last_action'])} -> {obs['feedback']} | "
@@ -261,7 +268,7 @@ class OllamaAgent:
             f"Body senses (change last step): {self._senses_line(obs)}\n"
             f"Instruments: {self._instr_line(obs['instruments'])}\n"
             "Recent history (oldest first):\n" + ("\n".join(self.recent) or "(none)") + "\n"
-            f"Your notebook:\n{self.notebook or '(empty)'}\n"
+            f"{self._repeat_warning()}Your notebook:\n{self.notebook or '(empty)'}\n"
             "Choose your next action."
         )
         msg = {"role": "user", "content": text}

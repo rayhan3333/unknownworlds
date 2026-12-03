@@ -136,6 +136,10 @@ class Sim:
                 m *= r.amount
         return m
 
+    def nearest_dist(self) -> float:
+        """Horizontal distance to the nearest object that is not being carried."""
+        return min((self.dist_to(i) for i in self.w.instances if i.id != self.carried), default=float("inf"))
+
     def reach_target(self, exclude_carried: bool = False):
         best, bd = None, REACH
         for inst in self.w.instances:
@@ -240,7 +244,8 @@ class Sim:
         if it == "touch":
             inst = self.reach_target(exclude_carried=False)
             if inst is None:
-                notes.append("You reached out but touched nothing.")
+                notes.append(f"You reached out but touched nothing: no object within reach ({REACH:.0f} m); "
+                             f"the nearest is {self.nearest_dist():.1f} m away.")
             else:
                 self.touches += 1
                 notes.append("You touched an object.")
@@ -258,7 +263,8 @@ class Sim:
             else:
                 inst = self.reach_target(exclude_carried=True)
                 if inst is None:
-                    notes.append("Nothing within reach to grab.")
+                    notes.append(f"Nothing within reach to grab ({REACH:.0f} m); "
+                                 f"the nearest object is {self.nearest_dist():.1f} m away.")
                 elif not w.kind(inst.kind).movable:
                     notes.append("You grip the object but it will not budge.")
                 else:
