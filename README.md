@@ -4,20 +4,24 @@
 
 [Full-quality video](docs/demo_seed3_qwen3vl.mp4): Qwen3-VL 8B exploring seed 3 in the alien-basin world, replayed about 30× faster.
 
-A hover drone is dropped onto a procedurally generated alien planet. It sees through a camera and feels
-its body (power, temperature, hull, contamination). It has to discover the planet's **hidden laws**:
+A small jetpack explorer is dropped onto a procedurally generated alien planet. It sees through a camera
+and feels its body (power, temperature, hull, contamination). It has to discover the planet's **hidden laws**:
 what recharges it, what corrodes it, what bends its movement, what only works at night. It has to work
 them out before its body fails.
 
 - Laws come from a seeded random rule grammar, not an LLM, so they can't be recalled and they double as
   an exact answer key.
-- A deterministic Python simulator drives a Godot 4 low-poly renderer. Each seed is an open meadow planet
-  with its own vivid palette: dense grass carpets, giant recoloured plants, chunky clouds and a faceted
-  nebula sky at night. `--base alien_cave` uses a hand-made alien basin instead (baked to a heightfield).
+- A deterministic Python simulator drives a Godot 4 low-poly renderer. Each seed is an open planet in one
+  of four biomes (meadow, fungal grove, barrens, taiga) with its own vivid palette: dense grass carpets,
+  giant recoloured plants, chunky clouds and a faceted nebula sky at night, all under one shared
+  stylized lighting model. `--base alien_cave` uses a hand-made alien basin instead.
+- The explorer walks, flies on its jetpack and carries objects by telekinesis.
 - The objects to experiment on are seven alien specimens (totem, vent, pod, obelisk, coral, arch,
   urchin). Each seed gives every kind a colour and a randomly assigned role, so looks never give it away.
 - Every world is validated: an oracle survives, random play dies, and hovering in place dies.
 - Agents are scored on survival plus a post-episode quiz about what each object does.
+
+![Biomes: meadow, fungal grove, taiga, barrens, fungal grove at night, alien basin](docs/gallery.jpg)
 
 ```bash
 python -m unknownworlds validate --seeds 0-19                                   # check worlds
