@@ -1057,7 +1057,7 @@ func _build_flora(plants: Array) -> Array:
 		if not groups.has(name):
 			groups[name] = []
 		groups[name].append([_fit(name, ht, float(p[8]), Vector3(x, y, z)), col, ht, x * 0.7 + z * 0.5])
-	return _model_mms(groups, 1.0)
+	return _model_mms(groups, 1.0, {"near_fade": 2.4})
 
 
 func _build_decor(rocks: Array) -> Array:
@@ -1073,7 +1073,7 @@ func _build_decor(rocks: Array) -> Array:
 			groups[name] = []
 		groups[name].append([_fit(name, size, float(r[4]), Vector3(float(r[0]), y, float(r[1])), true),
 			Color(float(r[5]), float(r[6]), float(r[7])), size, 0.0])
-	return _model_mms(groups, 0.0)
+	return _model_mms(groups, 0.0, {"near_fade": 2.0})
 
 
 func _build_clouds(clouds: Array) -> Node3D:
@@ -1167,7 +1167,19 @@ func _apply_view(m: Dictionary) -> void:
 			carrying = true
 	_pose_explorer(pos, yaw, carrying)
 	var back := Vector3(sin(yaw), 0, cos(yaw))
-	chase_cam.position = pos + back * 3.8 + Vector3(0, 1.3, 0)
+	# chase camera: back off less if an object would be in the way, and never go inside a hill
+	var dist := 3.8
+	for d in instances.values():
+		var n: Node3D = d["node"]
+		var r: float = float(d["scale"]) * 0.75 + 0.3
+		for k in 8:
+			var t := 1.0 + k * 0.4
+			var q := pos + back * t
+			if Vector2(q.x - n.position.x, q.z - n.position.z).length() < r and t < dist:
+				dist = maxf(t - r, 1.2)
+	var cp := pos + back * dist + Vector3(0, 1.3 * dist / 3.8 + 0.2, 0)
+	cp.y = maxf(cp.y, _ground_at(cp.x, cp.z) + 0.9)
+	chase_cam.position = cp
 	chase_cam.look_at(pos + Vector3(0, -0.35, 0) - back * 2.2, Vector3.UP)
 
 	var e: Dictionary = m["env"]

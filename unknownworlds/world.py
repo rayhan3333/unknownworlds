@@ -350,6 +350,7 @@ MEADOW_FLORA = [
     ("bloom", ["meadow/Flower_3_Group", "meadow/Flower_4_Group"], (0.9, 1.8), (3, 7), 1.4),
     ("shroom", ["meadow/Mushroom_Common", "meadow/Mushroom_Laetiporus"], (0.9, 2.6), (2, 6), 1.5),
     ("bush", ["meadow/Bush_Common", "meadow/Bush_Common_Flowers"], (0.9, 1.6), (3, 7), 1.5),
+    ("titan", ["meadow/Flower_3_Group", "meadow/Flower_4_Group", "meadow/Plant_1_Big"], (2.6, 4.2), (1, 3), 3.0),
     ("crystal", ["space/rock_crystals", "space/rock_crystalsLargeA", "space/rock_crystalsLargeB"],
      (1.2, 3.2), (2, 6), 1.8),
     ("spire", ["nature/stone_tallA", "nature/stone_tallB", "nature/stone_tallC", "nature/stone_tallG"],
@@ -359,9 +360,9 @@ FLORA_BY_CAT = {c[0]: c for c in MEADOW_FLORA}
 # Biomes: which plant categories grow, which are the big "landmark" ones, how many landmark /
 # understorey patches, how thick the grass is, and how saturated the ground is.
 BIOMES = {
-    "meadow": dict(big=["conifer", "tree"], small=["giant", "bloom", "shroom", "bush"], patches=(12, 22),
+    "meadow": dict(big=["conifer", "tree", "titan"], small=["giant", "bloom", "shroom", "bush"], patches=(12, 22),
                    density=(3.5, 4.5), grass_h=(0.35, 0.6), rocks=70, ground_sat=1.0, scale={}),
-    "fungal": dict(big=["shroom", "tree"], small=["giant", "bloom", "bush"], patches=(14, 20),
+    "fungal": dict(big=["shroom", "titan"], small=["giant", "bloom", "bush"], patches=(14, 20),
                    density=(3.0, 4.0), grass_h=(0.3, 0.45), rocks=50, ground_sat=1.0, scale={"shroom": 2.4}),
     "barrens": dict(big=["spire"], small=["giant", "shroom", "bush"], patches=(12, 10),
                     density=(1.4, 2.0), grass_h=(0.2, 0.35), rocks=150, ground_sat=0.6, scale={"spire": 1.2}),

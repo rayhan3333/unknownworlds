@@ -22,10 +22,13 @@ uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform float tex_ref = 0.42;      // typical texture luminance -> shade 1.0
 // grass carpet: dark saturated roots fading into the instance colour at the tips
 uniform float grad = 0.0;
+// big plants dissolve (dithered) when a camera gets inside them, instead of filling the view
+uniform float near_fade = 0.0;
 uniform vec3 root_col : source_color = vec3(0.2);
 
 varying vec3 tint;
 varying float hfrac;
+varying vec3 wpos;
 
 vec3 hue_rotate(vec3 c, float h) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -42,6 +45,7 @@ vec3 hue_rotate(vec3 c, float h) {
 
 void vertex() {
 	tint = COLOR.rgb;
+	wpos = VERTEX;
 	hfrac = clamp((VERTEX.y - MODEL_MATRIX[3].y) / max(INSTANCE_CUSTOM.x, 0.05), 0.0, 1.0);
 	if (sway > 0.0) {
 		vec3 origin = MODEL_MATRIX[3].xyz;
@@ -78,6 +82,12 @@ void fragment() {
 		c = tint * shade;
 	}
 	ALBEDO = c;
+	if (near_fade > 0.0) {
+		float d = length(wpos - CAMERA_POSITION_WORLD);
+		float keep = smoothstep(near_fade * 0.45, near_fade, d);
+		float bayer = fract(dot(floor(FRAGCOORD.xy), vec2(0.5, 0.25)) + fract(FRAGCOORD.y * 0.5) * 0.5);
+		if (keep < bayer) discard;
+	}
 	if (has_tex) {
 		ALPHA = alpha;
 		ALPHA_SCISSOR_THRESHOLD = 0.5;
