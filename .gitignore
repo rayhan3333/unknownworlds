@@ -21,3 +21,5 @@ runs/
 Thumbs.db
 .vscode/
 .idea/
+downloads/
+*.zip

@@ -10,7 +10,7 @@ from .agents import make_agent
 from .runner import run_episode, validate
 from .world import generate_world
 
-BASE_HELP = "hand-made terrain scene (unknownworlds/bases), or 'none' for procedural terrain"
+BASE_HELP = "'none' for an open meadow planet (default) or a hand-made scene in unknownworlds/bases, e.g. alien_cave"
 
 
 def _base(name: str):
@@ -23,16 +23,16 @@ def main(argv=None) -> None:
 
     g = sub.add_parser("show", help="print a world's hidden answer key (spoilers)")
     g.add_argument("--seed", type=int, required=True)
-    g.add_argument("--base", default="alien_cave", help=BASE_HELP)
+    g.add_argument("--base", default="none", help=BASE_HELP)
 
     v = sub.add_parser("validate", help="check worlds are solvable, non-trivial and need action")
     v.add_argument("--seeds", type=str, default="0-9", help="e.g. 0-9 or 3,7,11")
-    v.add_argument("--base", default="alien_cave", help=BASE_HELP)
+    v.add_argument("--base", default="none", help=BASE_HELP)
     v.add_argument("--steps", type=int, default=400)
 
     bl = sub.add_parser("baselines", help="headless oracle / random / hover scores per seed")
     bl.add_argument("--seeds", type=str, default="0-9")
-    bl.add_argument("--base", default="alien_cave", help=BASE_HELP)
+    bl.add_argument("--base", default="none", help=BASE_HELP)
     bl.add_argument("--steps", type=int, default=150)
     bl.add_argument("--random-runs", type=int, default=5)
 
@@ -45,7 +45,7 @@ def main(argv=None) -> None:
 
     r = sub.add_parser("run", help="run an agent in a world")
     r.add_argument("--seed", type=int, required=True)
-    r.add_argument("--base", default="alien_cave", help=BASE_HELP)
+    r.add_argument("--base", default="none", help=BASE_HELP)
     r.add_argument("--agent", default="random", help="random | wait | oracle | ollama")
     r.add_argument("--model", default=None, help="Ollama model (default qwen3-vl:8b-instruct)")
     r.add_argument("--steps", type=int, default=300)

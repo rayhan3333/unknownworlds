@@ -8,8 +8,8 @@ extends Node3D
 ## Protocol: 4-byte big-endian length + UTF-8 JSON, both directions.
 ## It holds no game rules: Python is the single source of truth for world state.
 
-const SHAPE_HEIGHT := {"cube": 1.0, "pyramid": 1.0, "ball": 1.0, "pillar": 1.4,
-	"wedge": 1.0, "ring": 1.0, "spike": 1.8}
+const SHAPE_HEIGHT := {"totem": 1.3, "vent": 0.8, "pod": 1.2, "obelisk": 1.6,
+	"coral": 1.3, "arch": 1.15, "urchin": 1.0}
 const DRONE_LAYER := 2
 
 var server := TCPServer.new()
@@ -27,6 +27,7 @@ const PROP_SHADER := preload("res://shaders/prop.gdshader")
 const CLOUD_SHADER := preload("res://shaders/cloud.gdshader")
 const ASSET_DIR := "res://assets/"
 var model_cache := {}
+var tex_cache := {}
 var cloud_root: Node3D = null
 var cloud_mat: ShaderMaterial = null
 var accent_shift := 0.4
@@ -379,12 +380,23 @@ func _load_world(m: Dictionary) -> void:
 	else:
 		_use_base("", [])
 		world_root.add_child(_build_terrain(t))
+		terrain_info = {"res": int(t["res"]), "cell": float(t["size"]) / float(int(t["res"]) - 1), "h": t["heights"]}
 	flora_mats.clear()
 	accent_shift = float(m.get("accent_shift", 0.4))
 	for node in _build_decor(m.get("decor", [])):
 		world_root.add_child(node)
 	for node in _build_flora(m.get("flora", [])):
 		world_root.add_child(node)
+	var grass = m.get("grass")
+	if terrain_mat:
+		terrain_mat.set_shader_parameter("patch_amt", 0.0)
+	if grass and not base:
+		terrain_mat.set_shader_parameter("patch_col", _col(grass["root"]).lerp(_col(grass["alt"]), 0.55))
+		terrain_mat.set_shader_parameter("patch_amt", 1.0)
+		terrain_mat.set_shader_parameter("patch_seed", float(int(grass["seed"]) % 1000))
+		for node in _build_grass(grass, float(t["size"])):
+			(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			world_root.add_child(node)
 	cloud_root = _build_clouds(m.get("clouds", []))
 	world_root.add_child(cloud_root)
 	sky_mat.set_shader_parameter("ground_col", _col(t["low"]).darkened(0.35))
@@ -416,8 +428,7 @@ func _load_world(m: Dictionary) -> void:
 		mat.set_shader_parameter("base", col)
 		mat.set_shader_parameter("metal", float(k.get("metallic", 0.0)))
 		mi.material_override = mat
-		var rx := PI / 2 if shape == "ring" else 0.0
-		mi.rotation = Vector3(rx, float(inst["rot"]), 0)
+		mi.rotation = Vector3(0, float(inst["rot"]), 0)
 		world_root.add_child(mi)
 		var halo := OmniLight3D.new()
 		halo.light_color = col
@@ -448,7 +459,9 @@ func _use_base(name: String, offset: Array) -> void:
 	base_props.clear()
 	base_name = name
 	# textured hand-made scenes are brighter than the pastel terrain: calmer exposure and fog
-	env.tonemap_exposure = 1.3 if name == "" else 0.95
+	env.tonemap_exposure = 1.1 if name == "" else 0.95
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.2 if name == "" else 1.0
 	env.fog_density = 0.0045 if name == "" else 0.0025
 	env.fog_aerial_perspective = 0.35 if name == "" else 0.2
 	if name == "":
@@ -508,54 +521,211 @@ func _place(d: Dictionary, x: float, base_y: float, z: float, s: float) -> void:
 	node.position = Vector3(x, base_y + s * d["h"] * 0.5 - 0.05, z)
 
 
+# ---- alien specimen models -------------------------------------------------------
+# Built here (faceted, flat-shaded) so every kind shares one style and has a distinct
+# silhouette. Each mesh spans y in [-h/2, h/2] with h = SHAPE_HEIGHT[shape].
+var _mv := PackedVector3Array()
+var _mn := PackedVector3Array()
+var mesh_cache := {}
+
+
+func _tri(a: Vector3, b: Vector3, c: Vector3, out_hint: Vector3) -> void:
+	var n := (b - a).cross(c - a)
+	if n.length_squared() < 1e-12:
+		return
+	n = n.normalized()
+	if n.dot(out_hint) < 0.0:
+		n = -n
+	_mv.append_array([a, b, c])
+	_mn.append_array([n, n, n])
+
+
+func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, out_hint: Vector3) -> void:
+	_tri(a, b, c, out_hint)
+	_tri(a, c, d, out_hint)
+
+
+func _frustum(n: int, r0: float, r1: float, y0: float, y1: float, ang: float = 0.0,
+		c: Vector3 = Vector3.ZERO, inward: bool = false, caps: bool = true) -> void:
+	var s := -1.0 if inward else 1.0
+	for i in n:
+		var a0 := ang + TAU * i / n
+		var a1 := ang + TAU * (i + 1) / n
+		var d0 := Vector3(cos(a0), 0, sin(a0))
+		var d1 := Vector3(cos(a1), 0, sin(a1))
+		var mid := (d0 + d1).normalized() * s
+		_quad(c + d0 * r0 + Vector3(0, y0, 0), c + d1 * r0 + Vector3(0, y0, 0),
+			c + d1 * r1 + Vector3(0, y1, 0), c + d0 * r1 + Vector3(0, y1, 0), mid)
+		if caps and r1 > 0.0:
+			_tri(c + Vector3(0, y1, 0), c + d0 * r1 + Vector3(0, y1, 0), c + d1 * r1 + Vector3(0, y1, 0), Vector3.UP)
+		if caps and r0 > 0.0:
+			_tri(c + Vector3(0, y0, 0), c + d0 * r0 + Vector3(0, y0, 0), c + d1 * r0 + Vector3(0, y0, 0), Vector3.DOWN)
+
+
+func _band(n: int, r_in: float, r_out: float, y0: float, y1: float, ang: float = 0.0) -> void:
+	# a hollow ring: outer wall, inner wall, top and bottom
+	_frustum(n, r_out, r_out, y0, y1, ang, Vector3.ZERO, false, false)
+	_frustum(n, r_in, r_in, y0, y1, ang, Vector3.ZERO, true, false)
+	for i in n:
+		var a0 := ang + TAU * i / n
+		var a1 := ang + TAU * (i + 1) / n
+		var d0 := Vector3(cos(a0), 0, sin(a0))
+		var d1 := Vector3(cos(a1), 0, sin(a1))
+		for y: float in [y0, y1]:
+			var up := Vector3.UP if y == y1 else Vector3.DOWN
+			_quad(d0 * r_in + Vector3(0, y, 0), d1 * r_in + Vector3(0, y, 0),
+				d1 * r_out + Vector3(0, y, 0), d0 * r_out + Vector3(0, y, 0), up)
+
+
+func _blob(c: Vector3, r: Vector3, n: int, rings: int, jitter: float = 0.0, seed_: int = 0) -> void:
+	# faceted ellipsoid, optionally lumpy
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_
+	var pts := []
+	for j in rings + 1:
+		var row := []
+		var t := PI * j / rings
+		for i in n:
+			var p := TAU * (i + 0.5 * (j % 2)) / n
+			var d := Vector3(sin(t) * cos(p), cos(t), sin(t) * sin(p))
+			var k := 1.0 + (rng.randf_range(-jitter, jitter) if j > 0 and j < rings else 0.0)
+			row.append(c + d * r * k)
+		pts.append(row)
+	for j in rings:
+		for i in n:
+			var a: Vector3 = pts[j][i]
+			var b: Vector3 = pts[j][(i + 1) % n]
+			var cc: Vector3 = pts[j + 1][(i + 1) % n]
+			var d: Vector3 = pts[j + 1][i]
+			_tri(a, b, cc, (a + b + cc) / 3.0 - c)
+			_tri(a, cc, d, (a + cc + d) / 3.0 - c)
+
+
+func _beam(a: Vector3, b: Vector3, w0: float, w1: float) -> void:
+	# tapered square beam from a to b
+	var ax := (b - a).normalized()
+	var side := ax.cross(Vector3.UP if abs(ax.y) < 0.95 else Vector3.RIGHT).normalized()
+	var other := ax.cross(side).normalized()
+	var ca := []
+	var cb := []
+	for k in 4:
+		var ang := TAU * k / 4 + PI / 4
+		var off := side * cos(ang) + other * sin(ang)
+		ca.append(a + off * w0)
+		cb.append(b + off * w1)
+	var mid := (a + b) / 2.0
+	for k in 4:
+		var k2 := (k + 1) % 4
+		var q: Vector3 = (ca[k] + ca[k2] + cb[k] + cb[k2]) / 4.0
+		_quad(ca[k], ca[k2], cb[k2], cb[k], q - mid)
+	_quad(ca[0], ca[1], ca[2], ca[3], -ax)
+	_quad(cb[0], cb[1], cb[2], cb[3], ax)
+
+
+func _gem(c: Vector3, r: float, h: float) -> void:
+	# small octahedron
+	var top := c + Vector3(0, h, 0)
+	var bot := c - Vector3(0, h, 0)
+	for i in 4:
+		var a0 := TAU * i / 4
+		var a1 := TAU * (i + 1) / 4
+		var p0 := c + Vector3(cos(a0), 0, sin(a0)) * r
+		var p1 := c + Vector3(cos(a1), 0, sin(a1)) * r
+		_tri(top, p0, p1, (top + p0 + p1) / 3.0 - c)
+		_tri(bot, p0, p1, (bot + p0 + p1) / 3.0 - c)
+
+
 func _make_mesh(shape: String) -> Mesh:
+	if mesh_cache.has(shape):
+		return mesh_cache[shape]
+	_mv = PackedVector3Array()
+	_mn = PackedVector3Array()
 	match shape:
-		"cube":
-			var m := BoxMesh.new()
-			m.subdivide_width = 1
-			m.subdivide_height = 1
-			m.subdivide_depth = 1
-			return m
-		"pyramid":
-			var m := CylinderMesh.new()
-			m.top_radius = 0.0
-			m.bottom_radius = 0.65
-			m.height = 1.0
-			m.radial_segments = 4
-			m.rings = 1
-			return m
-		"ball":
-			var m := SphereMesh.new()
-			m.radius = 0.5
-			m.height = 1.0
-			m.radial_segments = 24
-			m.rings = 12
-			return m
-		"pillar":
-			var m := CapsuleMesh.new()
-			m.radius = 0.36
-			m.height = 1.4
-			m.radial_segments = 16
-			m.rings = 4
-			return m
-		"wedge":
-			return PrismMesh.new()
-		"ring":
-			var m := TorusMesh.new()
-			m.inner_radius = 0.26
-			m.outer_radius = 0.5
-			m.rings = 32
-			m.ring_segments = 12
-			return m
-		"spike":
-			var m := CylinderMesh.new()
-			m.top_radius = 0.0
-			m.bottom_radius = 0.28
-			m.height = 1.8
-			m.radial_segments = 6
-			m.rings = 1
-			return m
-	return BoxMesh.new()
+		"totem":
+			# three stacked, twisted stone discs with a gem on top
+			_frustum(7, 0.5, 0.44, 0.0, 0.36, 0.0)
+			_frustum(7, 0.38, 0.32, 0.4, 0.7, 0.45)
+			_frustum(7, 0.27, 0.2, 0.74, 0.97, 0.9)
+			_gem(Vector3(0, 1.12, 0), 0.13, 0.17)
+		"vent":
+			# squat geyser cone with a hollow crater and a few lumps around the base
+			_frustum(9, 0.62, 0.34, 0.0, 0.72, 0.0, Vector3.ZERO, false, false)
+			_band(9, 0.22, 0.34, 0.72, 0.8)
+			_frustum(9, 0.22, 0.12, 0.8, 0.35, 0.0, Vector3.ZERO, true, true)
+			for i in 4:
+				var a := TAU * i / 4 + 0.4
+				_blob(Vector3(cos(a) * 0.55, 0.08, sin(a) * 0.55), Vector3(0.14, 0.12, 0.14), 5, 3, 0.15, i)
+		"pod":
+			# seed pod on a short stalk, cradled by three leaves
+			_frustum(5, 0.09, 0.07, 0.0, 0.36, 0.0)
+			_blob(Vector3(0, 0.76, 0), Vector3(0.36, 0.44, 0.36), 8, 6, 0.0)
+			for i in 3:
+				var a := TAU * i / 3
+				var d := Vector3(cos(a), 0, sin(a))
+				var t := Vector3(-d.z, 0, d.x)
+				var base := Vector3(0, 0.3, 0)
+				var tip := d * 0.42 + Vector3(0, 0.62, 0)
+				_tri(base - t * 0.05, base + t * 0.05, tip, d)
+				_tri(base, d * 0.22 + Vector3(0, 0.36, 0) + t * 0.12, tip, d + Vector3.UP)
+				_tri(base, d * 0.22 + Vector3(0, 0.36, 0) - t * 0.12, tip, d + Vector3.UP)
+		"obelisk":
+			# tapered monolith with a hovering square band
+			_frustum(4, 0.3, 0.17, 0.0, 1.32, PI / 4, Vector3.ZERO, false, false)
+			_frustum(4, 0.17, 0.0, 1.32, 1.6, PI / 4)
+			_band(4, 0.3, 0.4, 0.78, 0.88, PI / 4)
+		"coral":
+			# branching coral with glowing tips
+			var tips := []
+			_beam(Vector3(0, 0, 0), Vector3(0, 0.42, 0), 0.13, 0.1)
+			for i in 3:
+				var a := TAU * i / 3 + 0.3
+				var d := Vector3(cos(a), 0, sin(a))
+				var mid := Vector3(0, 0.42, 0) + d * 0.26 + Vector3(0, 0.36, 0)
+				_beam(Vector3(0, 0.4, 0), mid, 0.09, 0.07)
+				for s in [-1.0, 1.0]:
+					var t: Vector3 = Vector3(-d.z, 0, d.x) * s
+					var tip: Vector3 = mid + d * 0.1 + t * 0.18 + Vector3(0, 0.38 - 0.08 * i, 0)
+					_beam(mid, tip, 0.06, 0.04)
+					tips.append(tip)
+			for tip in tips:
+				_gem(tip + Vector3(0, 0.03, 0), 0.06, 0.07)
+		"arch":
+			# standing stone gate: two legs and a faceted semicircle
+			var r := 0.4
+			var cy := 0.72
+			_beam(Vector3(-r, 0, 0), Vector3(-r, cy, 0), 0.13, 0.11)
+			_beam(Vector3(r, 0, 0), Vector3(r, cy, 0), 0.13, 0.11)
+			var segs := 7
+			for i in segs:
+				var a0 := PI * i / segs
+				var a1 := PI * (i + 1) / segs
+				_beam(Vector3(cos(a0) * r, cy + sin(a0) * r, 0), Vector3(cos(a1) * r, cy + sin(a1) * r, 0), 0.11, 0.11)
+			_blob(Vector3(-r, 0.02, 0), Vector3(0.2, 0.08, 0.2), 6, 2)
+			_blob(Vector3(r, 0.02, 0), Vector3(0.2, 0.08, 0.2), 6, 2)
+		"urchin":
+			# lumpy core covered in spines
+			var c := Vector3(0, 0.46, 0)
+			_blob(c, Vector3(0.32, 0.3, 0.32), 7, 5, 0.08, 7)
+			var n := 18
+			for i in n:
+				var y := 1.0 - 2.0 * (i + 0.5) / n
+				if y < -0.55:
+					continue
+				var rr := sqrt(1.0 - y * y)
+				var ph := i * 2.39996
+				var d := Vector3(cos(ph) * rr, y, sin(ph) * rr)
+				_beam(c + d * 0.26, c + d * (0.5 + 0.06 * (i % 3)), 0.05, 0.005)
+	var h: float = SHAPE_HEIGHT.get(shape, 1.0)
+	for i in _mv.size():
+		_mv[i].y -= h * 0.5
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = _mv
+	arr[Mesh.ARRAY_NORMAL] = _mn
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mesh_cache[shape] = m
+	return m
 
 
 func _build_terrain(t: Dictionary) -> MeshInstance3D:
@@ -610,9 +780,9 @@ func _build_terrain(t: Dictionary) -> MeshInstance3D:
 
 # --- sourced low-poly models ------------------------------------------------------
 
-const FOLIAGE_KEYS := ["leaf", "grass", "moss"]
+const FOLIAGE_KEYS := ["leaf", "leaves", "grass", "moss"]
 const STEM_KEYS := ["wood", "bark"]
-const ACCENT_KEYS := ["crystal", "colorred", "colorpurple", "coloryellow", "colorblue"]
+const ACCENT_KEYS := ["crystal", "colorred", "colorpurple", "coloryellow", "colorblue", "flower", "mushroom"]
 
 
 func _role_of(mat_name: String) -> int:
@@ -637,7 +807,10 @@ func _load_model(name: String) -> Dictionary:
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
 	var out := {"parts": [], "aabb": AABB()}
-	if doc.append_from_file(ASSET_DIR + name + ".glb", state) != OK:
+	var path := ASSET_DIR + name + ".glb"
+	if not FileAccess.file_exists(path):
+		path = ASSET_DIR + name + ".gltf"
+	if doc.append_from_file(path, state) != OK:
 		push_warning("UnknownWorlds: could not load model " + name)
 		model_cache[name] = out
 		return out
@@ -654,15 +827,28 @@ func _load_model(name: String) -> Dictionary:
 			var mesh: Mesh = (node as MeshInstance3D).mesh
 			var roles := []
 			var cols := []
+			var texs := []
 			for si in mesh.get_surface_count():
 				var mat := mesh.surface_get_material(si)
 				var nm: String = mat.resource_name if mat else ""
 				var col := Color(1, 1, 1)
+				var tex: Texture2D = null
 				if mat is BaseMaterial3D:
 					col = (mat as BaseMaterial3D).albedo_color
+					tex = (mat as BaseMaterial3D).albedo_texture
+					if tex and not tex_cache.has(tex):  # runtime-loaded textures come without mipmaps
+						var img := tex.get_image()
+						if img and not img.has_mipmaps():
+							img.generate_mipmaps()
+							tex_cache[tex] = ImageTexture.create_from_image(img)
+						else:
+							tex_cache[tex] = tex
+					if tex:
+						tex = tex_cache[tex]
 				roles.append(_role_of(nm))
 				cols.append(col)
-			out["parts"].append([mesh, xf, roles, cols])
+				texs.append(tex)
+			out["parts"].append([mesh, xf, roles, cols, texs])
 			var bb := xf * mesh.get_aabb()
 			out["aabb"] = bb if first else (out["aabb"] as AABB).merge(bb)
 			first = false
@@ -673,7 +859,7 @@ func _load_model(name: String) -> Dictionary:
 	return out
 
 
-func _model_mms(groups: Dictionary, sway: float) -> Array:
+func _model_mms(groups: Dictionary, sway: float, extra := {}) -> Array:
 	# groups: model name -> [[Transform3D (unit model -> world), Color, height, phase]]
 	var nodes := []
 	for name in groups:
@@ -710,6 +896,12 @@ func _model_mms(groups: Dictionary, sway: float) -> Array:
 				mat.set_shader_parameter("base_lum", ref[r])
 				mat.set_shader_parameter("sway", sway)
 				mat.set_shader_parameter("accent_shift", accent_shift)
+				var tex: Texture2D = part[4][si] if part.size() > 4 else null
+				mat.set_shader_parameter("has_tex", tex != null)
+				if tex:
+					mat.set_shader_parameter("tex", tex)
+				for key in extra:
+					mat.set_shader_parameter(key, extra[key])
 				mesh.surface_set_material(si, mat)
 				flora_mats.append(mat)
 			nodes.append(mmi)
@@ -774,6 +966,65 @@ func _build_clouds(clouds: Array) -> Node3D:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root.add_child(mi)
 	return root
+
+
+var terrain_info := {}
+
+
+func _height_at(x: float, z: float) -> float:
+	# same triangulation as World.height_at in Python
+	var res: int = terrain_info["res"]
+	var cell: float = terrain_info["cell"]
+	var h: Array = terrain_info["h"]
+	var fx := clampf(x / cell, 0.0, res - 1.001)
+	var fz := clampf(z / cell, 0.0, res - 1.001)
+	var i := int(fx)
+	var j := int(fz)
+	fx -= i
+	fz -= j
+	var h00 := float(h[j * res + i])
+	var h10 := float(h[j * res + i + 1])
+	var h01 := float(h[(j + 1) * res + i])
+	var h11 := float(h[(j + 1) * res + i + 1])
+	if fx >= fz:
+		return h00 + (h10 - h00) * fx + (h11 - h10) * fz
+	return h00 + (h01 - h00) * fz + (h11 - h01) * fx
+
+
+func _build_grass(g: Dictionary, size: float) -> Array:
+	# dense ground-cover carpet: thousands of grass clumps, tinted in large patches
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(g["seed"])
+	var noise := FastNoiseLite.new()
+	noise.seed = int(g["seed"]) % 100000
+	noise.frequency = 0.045
+	var tip := _col(g["tip"])
+	var alt := _col(g["alt"])
+	var models: Array = g["models"]
+	var weights := [0.5, 0.25, 0.15, 0.1]
+	var n := int(float(g["density"]) * size * size)
+	var hgt := float(g["height"])
+	var groups := {}
+	for k in n:
+		var x := rng.randf_range(0.3, size - 0.3)
+		var z := rng.randf_range(0.3, size - 0.3)
+		var r := rng.randf()
+		var mi := 0
+		while mi < models.size() - 1 and r > float(weights[mi]):
+			r -= float(weights[mi])
+			mi += 1
+		var name: String = models[mi]
+		var ht := hgt * rng.randf_range(0.6, 1.3) * (0.6 if mi == 3 else 1.0)
+		var t := clampf(noise.get_noise_2d(x, z) * 1.6 + 0.5, 0.0, 1.0)
+		t = smoothstep(0.35, 0.65, t)
+		var col := tip.lerp(alt, t) * rng.randf_range(0.85, 1.1)
+		if not groups.has(name):
+			groups[name] = []
+		var xf := _fit(name, ht, rng.randf() * TAU, Vector3(x, _height_at(x, z) - 0.03, z))
+		xf.basis = xf.basis * Basis.from_scale(Vector3(2.4, 1.0, 2.4))  # wider clumps knit into a carpet
+		groups[name].append([xf, col, ht,
+			x * 0.9 + z * 0.4])
+	return _model_mms(groups, 1.6, {"root_col": _col(g["root"]), "grad": 1.0})
 
 
 # --- per-frame view --------------------------------------------------------------

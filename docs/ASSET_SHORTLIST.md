@@ -13,7 +13,7 @@ free login, Quaternius packs are on a public Google Drive, and OpenGameArt needs
 | Base world | VR Alien Forest | FDU_oficial | a82890cdeb9f4032aba416547711a3d2 | CC-BY | Full alien forest scene, 31k faces |
 | Base world | Whimsical Cartoon Space Land | SkillArtist | ff626130bea14e5aa6a473286247723e | CC-BY | Floating-island world, 52k faces |
 | Kit | Ultimate Space Kit | Quaternius | quaternius.com/packs/ultimatespacekit.html | CC0 | 92 models, glTF |
-| Kit | Stylized Nature MegaKit | Quaternius | quaternius.com/packs/stylizednaturemegakit.html | CC0 | 116 models; recolour for alien flora |
+| **In use** | Stylized Nature MegaKit | Quaternius | quaternius.com/packs/stylizednaturemegakit.html | CC0 | Free Standard version (68 models) dresses the meadow planets |
 | Flora | Mushroom tree | mrrobot | a91dca72963242739dd3cc2e60637869 | CC-BY | Hero alien tree, 5.7k faces |
 | Flora | Modular Alien Vines | krauchankavarvara | a7ef42f0462e4dac81a9d11ec5320948 | CC-BY | 2.7k faces |
 | Flora | Low poly glowing mushroom | anyaachan | e12492fa249541ff9095b42c0b7545bb | CC-BY | Emissive mushrooms |

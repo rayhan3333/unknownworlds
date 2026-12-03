@@ -10,6 +10,9 @@ uniform float h_min = 0.0;
 uniform float h_max = 10.0;
 uniform vec3 fill_col : source_color = vec3(0.5);  // sky-tinted fill so shadows stay colourful
 uniform float fill = 0.12;
+uniform vec3 patch_col : source_color = vec3(0.5);  // second carpet hue, in broad patches
+uniform float patch_amt = 0.0;
+uniform float patch_seed = 0.0;
 
 varying vec3 wpos;
 varying vec3 wnorm;
@@ -35,7 +38,9 @@ void fragment() {
 	float hb = mix(h, floor(h * bands + 0.5) / bands, 0.45);  // soft terracing of colour
 	vec3 c = mix(low_col, high_col, smoothstep(0.0, 1.0, hb));
 	float slope = 1.0 - clamp(wnorm.y, 0.0, 1.0);
-	c = mix(c, cliff_col, smoothstep(0.18, 0.42, slope));
+	float pn = vnoise(wpos.xz * 0.06 + patch_seed) * 0.7 + vnoise(wpos.xz * 0.17 - patch_seed) * 0.3;
+	c = mix(c, patch_col, patch_amt * smoothstep(0.45, 0.6, pn));
+	c = mix(c, cliff_col, smoothstep(0.18, 0.42, slope) * (1.0 - patch_amt * 0.6));
 	vec2 rp = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * wpos.xz;
 	c *= 0.96 + 0.08 * (vnoise(rp * 0.9) * 0.6 + vnoise(rp * 2.3) * 0.4);  // soft grain
 	ALBEDO = c;

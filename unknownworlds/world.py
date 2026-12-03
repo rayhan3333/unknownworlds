@@ -16,9 +16,13 @@ from dataclasses import asdict, dataclass, field
 BODY_VARS = ("energy", "heat", "integrity", "contamination")
 # names shown to agents when sensors are labeled
 SENSOR_LABELS = {"energy": "power", "heat": "temperature", "integrity": "hull", "contamination": "contamination"}
-SHAPES = ("cube", "pyramid", "ball", "pillar", "wedge", "ring", "spike")
+# Alien specimen models built in godot/main.gd. Order and count must stay fixed: the law
+# generator samples from this tuple, so changing it would change every seed's laws.
+SHAPES = ("totem", "vent", "pod", "obelisk", "coral", "arch", "urchin")
+# names used before the themed models; old saved worlds are mapped on load
+OLD_SHAPES = dict(zip(("cube", "pyramid", "ball", "pillar", "wedge", "ring", "spike"), SHAPES))
 # unscaled object heights (must match godot/main.gd)
-SHAPE_HEIGHT = {"cube": 1.0, "pyramid": 1.0, "ball": 1.0, "pillar": 1.4, "wedge": 1.0, "ring": 1.0, "spike": 1.8}
+SHAPE_HEIGHT = {"totem": 1.3, "vent": 0.8, "pod": 1.2, "obelisk": 1.6, "coral": 1.3, "arch": 1.15, "urchin": 1.0}
 ROLES = ("energy", "repair", "thermal", "contam_hazard", "touch_hazard", "physics")
 SAFE_HEAT = (0.25, 0.75)
 
@@ -116,6 +120,7 @@ class World:
     decor: list = field(default_factory=list)  # [x, z, y, size, rot, r, g, b, model] purely visual rocks
     flora: list = field(default_factory=list)  # [x, z, y, height, form, r, g, b, rot, model] purely visual plants
     clouds: list = field(default_factory=list)  # [x, z, altitude, size, rot, model] drifting clouds
+    grass: dict | None = None  # ground-cover carpet spec (procedural worlds), scattered by the renderer
     planets: list = field(default_factory=list)  # [azim, elev, radius_deg, r, g, b, ring] sky bodies
     cliff: tuple = (0.4, 0.35, 0.35)
     accent_shift: float = 0.4  # hue offset of mushroom-cap / crystal accents
@@ -193,6 +198,7 @@ class World:
             ],
             "decor": self.decor,
             "clouds": self.clouds,
+            "grass": self.grass,
             "base": {"name": self.base, "offset": self.base_offset} if self.base else None,
             "start": list(self.start[:2]),
             "accent_shift": self.accent_shift,
@@ -332,6 +338,26 @@ TALL_ROCK_MODELS = ["nature/stone_tallA", "nature/stone_tallB", "nature/stone_ta
 CRATER_MODELS = ["space/crater", "space/craterLarge"]
 CLOUD_MODELS = ["clouds/cloud_0", "clouds/cloud_1", "clouds/cloud_2", "clouds/cloud_3", "clouds/cloud_4"]
 
+# Open "meadow" planets: Quaternius Stylized Nature MegaKit (CC0), recoloured per world into
+# vivid alien palettes. (category, models, height range m, plants per patch, spacing m)
+MEADOW_FLORA = [
+    ("conifer", ["meadow/Pine_1", "meadow/Pine_2", "meadow/Pine_3", "meadow/Pine_4", "meadow/Pine_5"],
+     (6.0, 11.0), (2, 5), 3.5),
+    ("tree", ["meadow/CommonTree_1", "meadow/CommonTree_2", "meadow/CommonTree_3", "meadow/TwistedTree_1",
+              "meadow/TwistedTree_3"], (4.5, 8.0), (1, 3), 3.5),
+    ("giant", ["meadow/Plant_1_Big", "meadow/Fern_1"], (1.1, 2.0), (2, 5), 2.2),
+    ("bloom", ["meadow/Flower_3_Group", "meadow/Flower_4_Group"], (0.9, 1.8), (3, 7), 1.4),
+    ("shroom", ["meadow/Mushroom_Common", "meadow/Mushroom_Laetiporus"], (0.9, 2.6), (2, 6), 1.5),
+    ("bush", ["meadow/Bush_Common", "meadow/Bush_Common_Flowers"], (0.9, 1.6), (3, 7), 1.5),
+]
+MEADOW_ROCKS = ["meadow/Rock_Medium_1", "meadow/Rock_Medium_2", "meadow/Rock_Medium_3",
+                "meadow/Pebble_Round_1", "meadow/Pebble_Round_3"]
+MEADOW_GRASS = ["meadow/Grass_Common_Short", "meadow/Grass_Common_Tall", "meadow/Grass_Wispy_Tall",
+                "meadow/Clover_1"]
+# vivid ground / sky pairings (hue of the grass carpet, hue of the day sky); jittered per world
+MEADOW_SCHEMES = [(0.70, 0.55), (0.83, 0.74), (0.92, 0.70), (0.58, 0.52), (0.47, 0.60), (0.08, 0.60),
+                  (0.30, 0.56), (0.76, 0.50), (0.97, 0.78), (0.13, 0.66)]
+
 
 def generate_cosmetics(world: World) -> None:
     """Purely visual dressing (rocks, plants, clouds, sky planets, cliff colour). It never affects
@@ -353,49 +379,74 @@ def generate_cosmetics(world: World) -> None:
 
     world.decor = []
     world.flora = []
+    world.grass = None
     if world.base:  # the hand-made scene brings its own rocks and plants
         _sky_dressing(world, rng)
         return
-    rock_col = world.cliff if _maybe(rng, 0.5) else _hsv(h_low + rng.uniform(-0.2, 0.2), rng.uniform(0.15, 0.35),
-                                                          rng.uniform(0.55, 0.75))
-    for _ in range(120):
+    _meadow(world, rng, clear_of_objects)
+    _sky_dressing(world, rng)
+
+
+def _meadow(world: World, rng: random.Random, clear_of_objects) -> None:
+    """Vivid alien meadow: a grass carpet, giant recoloured plants, pale rocks and a saturated sky."""
+    size = world.size
+    g_hue, s_hue = rng.choice(MEADOW_SCHEMES)
+    g_hue = (g_hue + rng.uniform(-0.03, 0.03)) % 1.0
+    s_hue = (s_hue + rng.uniform(-0.03, 0.03)) % 1.0
+    # ground and carpet: dark saturated roots, bright tips, a second hue in patches
+    world.terrain_low = _hsv(g_hue, rng.uniform(0.68, 0.8), rng.uniform(0.5, 0.56))
+    world.terrain_high = _hsv(g_hue + rng.uniform(-0.04, 0.04), rng.uniform(0.6, 0.72), rng.uniform(0.62, 0.7))
+    world.cliff = _hsv(g_hue + rng.uniform(-0.1, 0.1), rng.uniform(0.2, 0.35), rng.uniform(0.45, 0.6))
+    alt_hue = g_hue + rng.choice([-1, 1]) * rng.uniform(0.07, 0.14)
+    world.grass = {
+        "models": MEADOW_GRASS,
+        "root": list(_hsv(g_hue, rng.uniform(0.7, 0.85), rng.uniform(0.4, 0.48))),
+        "tip": list(_hsv(g_hue + rng.uniform(-0.03, 0.03), rng.uniform(0.6, 0.78), rng.uniform(0.72, 0.85))),
+        "alt": list(_hsv(alt_hue, rng.uniform(0.6, 0.78), rng.uniform(0.72, 0.85))),
+        "density": round(rng.uniform(3.5, 4.5), 2),  # clumps per square metre
+        "height": round(rng.uniform(0.35, 0.6), 2),
+        "seed": rng.randrange(1 << 30),
+    }
+    world.sky_day = _hsv(s_hue, rng.uniform(0.68, 0.85), rng.uniform(0.85, 0.95))
+    world.sky_night = _hsv(s_hue + rng.uniform(0.05, 0.15), rng.uniform(0.6, 0.85), rng.uniform(0.1, 0.16))
+
+    # pale rocks, slightly tinted by the sky
+    rock_col = _hsv(s_hue + rng.uniform(-0.05, 0.05), rng.uniform(0.08, 0.2), rng.uniform(0.7, 0.85))
+    for _ in range(70):
         x, z = rng.uniform(1, size - 1), rng.uniform(1, size - 1)
-        r = rng.random()
-        if r < 0.08:
-            model, s = rng.choice(TALL_ROCK_MODELS), rng.uniform(1.2, 3.0)
-        elif r < 0.14:
-            model, s = rng.choice(CRATER_MODELS), rng.uniform(2.0, 4.5)
-        else:
-            model, s = rng.choice(ROCK_MODELS), rng.uniform(0.3, 1.0) * (2.2 if _maybe(rng, 0.1) else 1.0)
+        big = _maybe(rng, 0.25)
+        s = rng.uniform(1.6, 4.0) if big else rng.uniform(0.3, 1.0)
+        model = rng.choice(MEADOW_ROCKS[:3] if big else MEADOW_ROCKS)
         if not clear_of_objects(x, z, 0.8 + s * 0.6):
             continue
         world.decor.append([round(x, 2), round(z, 2), round(world.height_at(x, z), 3), round(s, 3),
-                            round(rng.uniform(0, math.tau), 3), *tint(rock_col if _maybe(rng, 0.7) else low), model])
+                            round(rng.uniform(0, math.tau), 3),
+                            *[round(min(1.0, c * rng.uniform(0.9, 1.08)), 3) for c in rock_col], model])
 
-    # alien plants: a few species per planet, each with its own model and colour, clustered in patches
-    cats = ["tree"] + rng.sample(["mushroom", "cactus", "shrub", "crystal"], 3)
+    # plant species: hues spread around the wheel away from the grass, so they pop
+    cats = [MEADOW_FLORA[0], MEADOW_FLORA[1]] + rng.sample(MEADOW_FLORA[2:], 3)
     species = []
-    for cat in cats:
-        lo_h, hi_h, per = FLORA_SIZES[cat]
-        col = _hsv(rng.random(), rng.uniform(0.4, 0.75), rng.uniform(0.7, 0.95))
-        species.append((cat, rng.choice(FLORA_MODELS[cat]), col, rng.uniform(lo_h, hi_h), per))
-    world.flora = []
-    for patch in range(32):
-        cx, cz = rng.uniform(3, size - 3), rng.uniform(3, size - 3)
-        form = 0 if patch < 10 else rng.randrange(1, len(species))
-        cat, model, col, hgt, per = species[form]
-        spread = 3.5 if cat == "tree" else 2.2
+    for i, (cat, models, (lo_h, hi_h), per, gap) in enumerate(cats):
+        hue = g_hue + 0.5 + (i - 2) * 0.13 + rng.uniform(-0.04, 0.04)
+        col = _hsv(hue, rng.uniform(0.6, 0.85), rng.uniform(0.8, 1.0))
+        species.append((cat, models, col, rng.uniform(lo_h, hi_h), per, gap))
+    sx, sz = world.start[0], world.start[1]
+    for patch in range(34):
+        cx, cz = rng.uniform(2, size - 2), rng.uniform(2, size - 2)
+        form = rng.randrange(2) if patch < 12 else rng.randrange(2, len(species))
+        cat, models, col, hgt, per, gap = species[form]
+        main = rng.choice(models)
+        spread = 4.0 if form < 2 else 2.2
         for _ in range(rng.randint(*per)):
             x = min(max(cx + rng.gauss(0, spread), 1), size - 1)
             z = min(max(cz + rng.gauss(0, spread), 1), size - 1)
-            if not clear_of_objects(x, z, 3.5 if cat == "tree" else 1.6):
+            if not clear_of_objects(x, z, gap) or math.hypot(x - sx, z - sz) < (7.0 if form < 2 else 4.5):
                 continue
-            m = model if _maybe(rng, 0.7) else rng.choice(FLORA_MODELS[cat])
+            m = main if _maybe(rng, 0.6) else rng.choice(models)
             world.flora.append([round(x, 2), round(z, 2), round(world.height_at(x, z), 3),
-                                round(hgt * rng.uniform(0.7, 1.3), 3), form, *tint(col, 0.85, 1.15),
+                                round(hgt * rng.uniform(0.75, 1.25), 3), form,
+                                *[round(min(1.0, c * rng.uniform(0.88, 1.12)), 3) for c in col],
                                 round(rng.uniform(0, math.tau), 3), m])
-
-    _sky_dressing(world, rng)
 
 
 def _sky_dressing(world: World, rng: random.Random) -> None:
@@ -403,9 +454,9 @@ def _sky_dressing(world: World, rng: random.Random) -> None:
     top = max(world.heights)
     # low-poly clouds drifting high above the valley (and above any cliffs)
     world.clouds = []
-    for _ in range(rng.randint(8, 16)):
-        world.clouds.append([round(rng.uniform(-30, size + 30), 1), round(rng.uniform(-30, size + 30), 1),
-                             round(max(top + 6, 0) + rng.uniform(8, 18), 1), round(rng.uniform(8, 18), 1),
+    for _ in range(rng.randint(12, 20)):
+        world.clouds.append([round(rng.uniform(-40, size + 40), 1), round(rng.uniform(-40, size + 40), 1),
+                             round(max(top + 6, 0) + rng.uniform(10, 24), 1), round(rng.uniform(14, 30), 1),
                              round(rng.uniform(0, math.tau), 3), rng.choice(CLOUD_MODELS)])
 
     # planets and moons hanging in the sky: [azimuth deg, elevation deg, radius deg, r, g, b, ring]
@@ -421,7 +472,8 @@ def _sky_dressing(world: World, rng: random.Random) -> None:
 def world_from_dict(d: dict) -> World:
     """Rebuild a World exactly as it was stored (e.g. a run's world.json)."""
     d = dict(d)
-    d["kinds"] = [Kind(**{k: (tuple(v) if k == "color" else v) for k, v in kd.items()}) for kd in d["kinds"]]
+    d["kinds"] = [Kind(**{k: (tuple(v) if k == "color" else OLD_SHAPES.get(v, v) if k == "shape" else v)
+                          for k, v in kd.items()}) for kd in d["kinds"]]
     d["instances"] = [Instance(**i) for i in d["instances"]]
     d["rules"] = [Rule(**r) for r in d["rules"]]
     for key in ("terrain_low", "terrain_high", "sky_day", "sky_night", "start", "sun_tint", "moon_tint", "cliff"):
@@ -429,12 +481,12 @@ def world_from_dict(d: dict) -> World:
             d[key] = tuple(d[key])
     known = World.__dataclass_fields__
     w = World(**{k: v for k, v in d.items() if k in known})
-    if not w.clouds or (w.flora and not isinstance(w.flora[0][-1], str)):
+    if not w.clouds or (w.flora and not isinstance(w.flora[0][-1], str)) or (w.base is None and not w.grass):
         generate_cosmetics(w)  # older runs stored the previous cosmetic format
     return w
 
 
-DEFAULT_BASE = "alien_cave"
+DEFAULT_BASE = None  # open meadow planets; "alien_cave" is the hand-made basin
 
 
 def load_base(name: str) -> dict:

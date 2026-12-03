@@ -14,8 +14,17 @@ uniform float base_lum = 1.0;      // luminance of the model's reference materia
 uniform float sway = 0.0;           // 0 for rocks
 uniform float night = 0.0;
 uniform float accent_shift = 0.4;
+// textured kits (Quaternius MegaKit): the texture gives detail and the leaf cut-outs,
+// the colour still comes from the world palette
+uniform bool has_tex = false;
+uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform float tex_ref = 0.42;      // typical texture luminance -> shade 1.0
+// grass carpet: dark saturated roots fading into the instance colour at the tips
+uniform float grad = 0.0;
+uniform vec3 root_col : source_color = vec3(0.2);
 
 varying vec3 tint;
+varying float hfrac;
 
 vec3 hue_rotate(vec3 c, float h) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -32,6 +41,7 @@ vec3 hue_rotate(vec3 c, float h) {
 
 void vertex() {
 	tint = COLOR.rgb;
+	hfrac = clamp((VERTEX.y - MODEL_MATRIX[3].y) / max(INSTANCE_CUSTOM.x, 0.05), 0.0, 1.0);
 	if (sway > 0.0) {
 		vec3 origin = MODEL_MATRIX[3].xyz;
 		float plant_h = max(INSTANCE_CUSTOM.x, 0.05);
@@ -45,10 +55,19 @@ void vertex() {
 
 void fragment() {
 	float shade = clamp(dot(base_col, vec3(0.299, 0.587, 0.114)) / max(base_lum, 0.05), 0.55, 1.25);
+	float alpha = 1.0;
+	if (has_tex) {
+		vec4 t = texture(tex, UV);
+		alpha = t.a;
+		shade = clamp(dot(t.rgb, vec3(0.299, 0.587, 0.114)) / tex_ref, 0.45, 1.35);
+	}
 	vec3 c;
 	float glow = 0.0;
 	if (role == 0) {
 		c = tint * shade;
+		if (grad > 0.0) {
+			c = mix(root_col, tint, smoothstep(0.0, 0.9, hfrac)) * mix(1.0, shade, 0.35);
+		}
 	} else if (role == 1) {
 		c = mix(tint * 0.45, base_col * vec3(0.55, 0.45, 0.5), 0.35);
 	} else if (role == 2) {
@@ -58,6 +77,10 @@ void fragment() {
 		c = tint * shade;
 	}
 	ALBEDO = c;
+	if (has_tex) {
+		ALPHA = alpha;
+		ALPHA_SCISSOR_THRESHOLD = 0.5;
+	}
 	ROUGHNESS = role == 2 ? 0.35 : 0.85;
 	SPECULAR = role == 2 ? 0.5 : 0.2;
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);

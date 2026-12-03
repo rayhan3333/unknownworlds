@@ -1,5 +1,6 @@
 // Toy-like glossy objects with a soft rim light and an optional pulsing glow.
 shader_type spatial;
+render_mode cull_disabled;
 
 uniform vec3 base : source_color = vec3(1.0);
 uniform float glow = 0.0;      // 0..1 law-cue glow
