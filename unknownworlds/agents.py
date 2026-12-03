@@ -250,6 +250,21 @@ class OllamaAgent:
                 f"camera tilt {i['camera_tilt_deg']:.0f} deg, position east {i['position_m'][0]:+.1f} m "
                 f"north {i['position_m'][1]:+.1f} m, carrying: {'yes' if i['carrying'] else 'no'}")
 
+    def _alerts(self, obs: dict) -> str:
+        """Interoception, like pain: name senses changing fast, and (labeled mode) power or hull near
+        failure. The safe temperature range is not revealed; a hull alert is how heat damage shows."""
+        out = []
+        for k, d in obs["deltas"].items():
+            if abs(d) >= 0.01:
+                out.append(f"{k} {'rising' if d > 0 else 'falling'} fast ({d:+.3f}/step)")
+        if self.labeled:
+            sv = obs["senses"]
+            if sv.get("power", 1.0) < 0.25:
+                out.append("power critically low")
+            if sv.get("hull", 1.0) < 0.35:
+                out.append("hull critically damaged")
+        return ("BODY ALERTS: " + "; ".join(out) + "\n") if out else ""
+
     def _repeat_warning(self) -> str:
         # small models fall into loops (e.g. the same turn+move every step, which just circles)
         acts = [line.split(" -> ")[0].split(" ", 1)[-1] for line in list(self.recent)[-4:]]
@@ -266,6 +281,7 @@ class OllamaAgent:
         text = (
             f"Step {obs['step']}. Last action: {_fmt_action(obs.get('last_action'))} -> {obs['feedback']}\n"
             f"Body senses (change last step): {self._senses_line(obs)}\n"
+            f"{self._alerts(obs)}"
             f"Instruments: {self._instr_line(obs['instruments'])}\n"
             "Recent history (oldest first):\n" + ("\n".join(self.recent) or "(none)") + "\n"
             f"{self._repeat_warning()}Your notebook:\n{self.notebook or '(empty)'}\n"
