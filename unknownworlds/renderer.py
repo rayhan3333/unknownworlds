@@ -92,9 +92,12 @@ class GodotRenderer:
     def load_world(self, world) -> None:
         self.call({"cmd": "load_world", **world.render_payload()})
 
-    def render(self, sim, hud: str | None = None, spectator: bool = False) -> tuple:
-        """Returns (agent_png, spectator_png or None)."""
+    def render(self, sim, hud: str | None = None, spectator: bool = False, cam: float | None = None) -> tuple:
+        """Returns (agent_png, spectator_png or None). `cam` (seconds of video time) switches the
+        spectator window to cinematic replay shots instead of the plain chase camera."""
         msg = {"cmd": "render", **sim.render_state(), "spectator": spectator}
+        if cam is not None:
+            msg["cam"] = cam
         if hud is not None:
             msg["hud"] = hud
         reply = self.call(msg)

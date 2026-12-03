@@ -43,6 +43,18 @@ vec3 hue_rotate(vec3 c, float h) {
 	return hsv.z * mix(vec3(1.0), rgb, hsv.y);
 }
 
+vec3 rgb2hsv(vec3 c) {
+	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+	vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+	vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+	float d = q.x - min(q.w, q.y);
+	return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-10)), d / (q.x + 1e-10), q.x);
+}
+vec3 hsv2rgb(vec3 c) {
+	vec3 rgb = clamp(abs(mod(c.x * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+	return c.z * mix(vec3(1.0), rgb, c.y);
+}
+
 void vertex() {
 	tint = COLOR.rgb;
 	wpos = VERTEX;
@@ -61,22 +73,35 @@ void vertex() {
 void fragment() {
 	float shade = clamp(dot(base_col, vec3(0.299, 0.587, 0.114)) / max(base_lum, 0.05), 0.55, 1.25);
 	float alpha = 1.0;
+	float detail = shade;          // painted light/dark detail, ~1.0 on average
+	float tex_hue = 0.25;
 	if (has_tex) {
 		vec4 t = texture(tex, UV);
 		alpha = t.a;
+		vec3 th = rgb2hsv(t.rgb);
+		tex_hue = th.x;
+		detail = clamp(th.z / 0.55, 0.45, 1.4);
 		shade = clamp(dot(t.rgb, vec3(0.299, 0.587, 0.114)) / tex_ref, 0.45, 1.35);
 	}
+	vec3 target = rgb2hsv(tint);
+	float g = smoothstep(0.0, 1.0, hfrac);  // 0 at the base of the plant, 1 at its top
 	vec3 c;
 	float glow = 0.0;
-	if (role == 0) {
-		c = tint * shade;
-		if (grad > 0.0) {
-			c = mix(root_col, tint, smoothstep(0.0, 0.9, hfrac)) * mix(1.0, shade, 0.35);
-		}
+	if (role == 0 && grad > 0.0) {
+		// grass carpet: root colour fading into the tip colour, a little texture detail
+		c = mix(root_col, tint, smoothstep(0.0, 0.9, hfrac)) * mix(1.0, shade, 0.35);
+	} else if (role == 0) {
+		// foliage: species hue, the texture's painted shading, darker and richer low down,
+		// lighter with a slight hue drift toward the tips (stylized two-tone gradient)
+		float hue = target.x + (tex_hue - 0.25) * 0.2 + g * 0.05;
+		float sat = clamp(target.y * mix(1.08, 0.82, g), 0.0, 1.0);
+		float val = clamp(target.z * mix(0.6, 1.08, g) * mix(0.72, 1.18, (detail - 0.45) / 0.95), 0.0, 1.0);
+		c = hsv2rgb(vec3(fract(hue), sat, val));
 	} else if (role == 1) {
-		c = mix(tint * 0.45, base_col * vec3(0.55, 0.45, 0.5), 0.35);
+		// stems and bark: a dark, muted version of the species hue, keeping the bark texture
+		c = hsv2rgb(vec3(fract(target.x + 0.06), 0.32, 0.42)) * mix(0.7, 1.25, (detail - 0.45) / 0.95);
 	} else if (role == 2) {
-		c = hue_rotate(tint, accent_shift);
+		c = hue_rotate(tint, accent_shift) * mix(0.8, 1.1, (detail - 0.45) / 0.95);
 		glow = 1.1;
 	} else {
 		c = tint * shade;
@@ -91,6 +116,9 @@ void fragment() {
 	if (has_tex) {
 		ALPHA = alpha;
 		ALPHA_SCISSOR_THRESHOLD = 0.5;
+		// smooth cut-out leaf edges (alpha to coverage) instead of speckled pixels
+		ALPHA_ANTIALIASING_EDGE = 0.3;
+		ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(tex, 0));
 	}
 	ROUGHNESS = 0.95;
 	SPECULAR = role == 2 ? 0.25 : 0.05;

@@ -39,6 +39,9 @@ var sun: DirectionalLight3D
 var agent_vp: SubViewport
 var agent_cam: Camera3D
 var chase_cam: Camera3D
+var pip_frame: PanelContainer
+var pip_label: Label
+var cine := {"shot": -1, "yaw": 0.0, "pos": Vector3.ZERO}
 var drone: Node3D
 var hud: Label
 var headlight: SpotLight3D
@@ -153,7 +156,7 @@ func _setup_scene(agent_size: Vector2i) -> void:
 
 	var ui := CanvasLayer.new()
 	add_child(ui)
-	var pip_frame := PanelContainer.new()
+	pip_frame = PanelContainer.new()
 	pip_frame.anchor_left = 1.0
 	pip_frame.anchor_right = 1.0
 	pip_frame.offset_left = -(agent_size.x * 0.75) - 18
@@ -166,7 +169,7 @@ func _setup_scene(agent_size: Vector2i) -> void:
 	pip.custom_minimum_size = Vector2(agent_size) * 0.75
 	pip.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
 	pip_frame.add_child(pip)
-	var pip_label := Label.new()
+	pip_label = Label.new()
 	pip_label.text = " agent camera "
 	pip_label.add_theme_font_size_override("font_size", 12)
 	pip_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
@@ -1155,6 +1158,93 @@ func _build_grass(g: Dictionary, size: float) -> Array:
 
 # --- per-frame view --------------------------------------------------------------
 
+# Cinematic replay shots, cycled by video time: (kind, seconds). Orbit-style shots swing
+# around the explorer at varied heights so the ground, horizon and sky all get screen time.
+const SHOTS := [["chase", 7.0], ["orbit_low", 6.0], ["first", 6.0], ["crane", 6.0],
+	["front_low", 5.0], ["first", 5.0], ["orbit_high", 6.0]]
+
+
+func _clear_view(cp: Vector3, pos: Vector3) -> Vector3:
+	# stay above the ground and rise over any specimen standing between camera and explorer
+	var lift := 0.0
+	for d in instances.values():
+		var n: Node3D = d["node"]
+		var r: float = float(d["scale"]) * 0.6 + 0.25
+		for k in 6:
+			var q := pos.lerp(cp, (k + 1) / 6.0)
+			if Vector2(q.x - n.position.x, q.z - n.position.z).length() < r:
+				lift = maxf(lift, n.position.y + float(d["scale"]) * float(d["h"]) * 0.5 - cp.y + 0.8)
+	cp.y += clampf(lift, 0.0, 3.0)
+	cp.y = maxf(cp.y, _ground_at(cp.x, cp.z) + 0.75)
+	return cp
+
+
+func _place_spectator(m: Dictionary, pos: Vector3, yaw: float) -> void:
+	var fwd := -Vector3(sin(yaw), 0, cos(yaw))
+	var first := false
+	if not m.has("cam"):
+		# plain chase camera: behind and above, looking out towards the horizon
+		var cp := _clear_view(pos - fwd * 4.2 + Vector3(0, 1.2, 0), pos)
+		chase_cam.position = cp
+		chase_cam.look_at(pos + fwd * 9.0 + Vector3(0, 0.2, 0), Vector3.UP)
+	else:
+		var t := float(m["cam"])
+		var total := 0.0
+		for sh in SHOTS:
+			total += float(sh[1])
+		var tt := fmod(t, total)
+		var idx := 0
+		while tt >= float(SHOTS[idx][1]):
+			tt -= float(SHOTS[idx][1])
+			idx += 1
+		var u := tt / float(SHOTS[idx][1])  # progress through the shot, 0..1
+		var kind: String = SHOTS[idx][0]
+		var shot_id := int(t / total) * SHOTS.size() + idx
+		# the camera follows a smoothed heading so sharp turns don't whip the frame around
+		if shot_id != int(cine["shot"]):
+			cine["shot"] = shot_id
+			cine["yaw"] = yaw
+		else:
+			cine["yaw"] = lerp_angle(float(cine["yaw"]), yaw, 0.06)
+		var cy := float(cine["yaw"])
+		var side := 1.0 if shot_id % 2 == 0 else -1.0
+		var cp: Vector3
+		var look: Vector3
+		match kind:
+			"chase":
+				cp = pos + Vector3(sin(cy), 0, cos(cy)) * 4.4 + Vector3(0, 1.0 + 0.5 * sin(u * PI), 0)
+				look = pos - Vector3(sin(cy), 0, cos(cy)) * 9.0 + Vector3(0, 0.6, 0)
+			"orbit_low":
+				var a := cy + side * lerpf(0.5, 2.0, u)
+				cp = pos + Vector3(sin(a), 0, cos(a)) * 4.6 + Vector3(0, -0.45, 0)
+				look = pos + Vector3(0, 1.1, 0)  # looking up past the explorer at the sky
+			"orbit_high":
+				var a := cy + side * lerpf(-0.6, 0.9, u)
+				cp = pos + Vector3(sin(a), 0, cos(a)) * lerpf(6.0, 8.0, u) + Vector3(0, lerpf(3.5, 2.2, u), 0)
+				look = pos + Vector3(0, -0.4, 0)
+			"crane":
+				var a := cy + side * (2.4 + 0.5 * u)
+				cp = pos + Vector3(sin(a), 0, cos(a)) * lerpf(5.0, 13.0, u) + Vector3(0, lerpf(1.0, 6.5, u), 0)
+				look = pos + Vector3(0, lerpf(0.0, 1.5, u), 0)
+			"front_low":
+				var a := cy + PI + side * 0.35
+				cp = pos + Vector3(sin(a), 0, cos(a)) * lerpf(3.6, 4.4, u) + Vector3(0, -0.5, 0)
+				look = pos + Vector3(0, 1.4, 0)
+			_:
+				first = true
+		if first:
+			# the explorer's own eyes, levelled a little so the horizon stays in frame
+			chase_cam.position = pos
+			chase_cam.rotation = Vector3(deg_to_rad(lerpf(float(m["agent"].get("pitch", -10.0)), 4.0, 0.6)), yaw, 0.0)
+		else:
+			cp = _clear_view(cp, pos)
+			chase_cam.position = cp
+			chase_cam.look_at(look, Vector3.UP)
+	# first person: hide the explorer's own body and the (now redundant) agent-camera inset
+	chase_cam.cull_mask = (0xFFFFF & ~(1 << (DRONE_LAYER - 1))) if first else 0xFFFFF
+	pip_frame.visible = not first
+	pip_label.visible = not first
+
 func _apply_view(m: Dictionary) -> void:
 	var a: Dictionary = m["agent"]
 	var pos := Vector3(float(a["x"]), float(a["y"]), float(a["z"]))
@@ -1166,23 +1256,7 @@ func _apply_view(m: Dictionary) -> void:
 		if s.size() > 6 and bool(s[6]):
 			carrying = true
 	_pose_explorer(pos, yaw, carrying)
-	var back := Vector3(sin(yaw), 0, cos(yaw))
-	# chase camera: back off less if an object would be in the way, and never go inside a hill
-	var dist := 3.8
-	var lift := 0.0
-	for d in instances.values():
-		var n: Node3D = d["node"]
-		var r: float = float(d["scale"]) * 0.6 + 0.25
-		for k in 8:
-			var t := 1.0 + k * 0.4
-			var q := pos + back * t
-			if Vector2(q.x - n.position.x, q.z - n.position.z).length() < r and t < dist:
-				dist = maxf(t - r * 0.5, 2.6)  # come in a little ...
-				lift = maxf(lift, n.position.y + float(d["scale"]) * float(d["h"]) * 0.5 - pos.y + 0.8)  # ... and look over it
-	var cp := pos + back * dist + Vector3(0, 1.3 + clampf(lift, 0.0, 2.5), 0)
-	cp.y = maxf(cp.y, _ground_at(cp.x, cp.z) + 0.9)
-	chase_cam.position = cp
-	chase_cam.look_at(pos + Vector3(0, -0.35, 0) - back * 2.2, Vector3.UP)
+	_place_spectator(m, pos, yaw)
 
 	var e: Dictionary = m["env"]
 	var top := _col(e["sky_top"])

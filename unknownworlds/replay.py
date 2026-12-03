@@ -73,7 +73,7 @@ def render_video(run_dir: str | Path, out: str | Path | None = None, sub: int = 
 
     with GodotRenderer(window=window) as r:
         r.load_world(world)
-        _, png = r.render(sim, hud=_hud(sim, stub, None, "Systems online."), spectator=True)
+        _, png = r.render(sim, hud=_hud(sim, stub, None, "Systems online."), spectator=True, cam=0.0)
         frame(png, fps)  # hold the opening shot for a second
         drift = 0.0
         for rec in records:
@@ -89,7 +89,7 @@ def render_video(run_dir: str | Path, out: str | Path | None = None, sub: int = 
                 sim.alt = a[2] + (b[2] - a[2]) * f
                 sim.heading = _lerp_angle(a[3], b[3], f)
                 sim.pitch = a[4] + (b[4] - a[4]) * f
-                _, png = r.render(sim, hud=hud, spectator=True)
+                _, png = r.render(sim, hud=hud, spectator=True, cam=n / fps)
                 frame(png)
             sim.x, sim.z, sim.alt, sim.heading, sim.pitch = b
         frame(png, fps * 2)  # hold the final frame

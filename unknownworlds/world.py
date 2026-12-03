@@ -450,9 +450,13 @@ def _meadow(world: World, rng: random.Random, clear_of_objects) -> None:
     cats = [FLORA_BY_CAT[c] for c in bio["big"] + small]
     nbig = len(bio["big"])
     species = []
+    # harmonious plant colours: landmarks take the complement of the ground, the understorey one
+    # neighbouring accent, with only small jitter per species (no rainbow)
+    hue_big = g_hue + 0.5 + rng.uniform(-0.06, 0.06)
+    hue_small = g_hue + rng.choice([-1, 1]) * rng.uniform(0.28, 0.38)
     for i, (cat, models, (lo_h, hi_h), per, gap) in enumerate(cats):
-        hue = g_hue + 0.5 + (i - 2) * 0.13 + rng.uniform(-0.04, 0.04)
-        col = _hsv(hue, rng.uniform(0.6, 0.85), rng.uniform(0.8, 1.0))
+        hue = (hue_big if i < nbig else hue_small) + rng.uniform(-0.05, 0.05)
+        col = _hsv(hue, rng.uniform(0.55, 0.75), rng.uniform(0.8, 0.95))
         k = bio["scale"].get(cat, 1.0) if i < nbig else 1.0
         species.append((cat, models, col, rng.uniform(lo_h, hi_h) * k, per, gap * min(k, 1.5)))
     sx, sz = world.start[0], world.start[1]
