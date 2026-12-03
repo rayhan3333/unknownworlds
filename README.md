@@ -1,8 +1,10 @@
 # UnknownWorlds
 
-![Qwen3-VL exploring seed 3](docs/demo.gif)
+![Qwen3-VL exploring seed 2](docs/demo_seed2_qwen3vl.gif)
 
-[Full-quality video](docs/demo_seed3_qwen3vl.mp4): Qwen3-VL 8B exploring seed 3 in the alien-basin world, replayed about 30× faster.
+[Full video](docs/demo_seed2_qwen3vl.mp4): Qwen3-VL 8B exploring the meadow planet of seed 2 for 91 steps, replayed with the
+cinematic camera (chase, orbit, crane and first-person shots; the inset is what the agent sees). It touches
+a green totem, then lingers by a contaminating teal coral until its hull fails.
 
 A small jetpack explorer is dropped onto a procedurally generated alien planet. It sees through a camera
 and feels its body (power, temperature, hull, contamination). It has to discover the planet's **hidden laws**:

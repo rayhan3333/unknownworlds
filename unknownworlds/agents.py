@@ -184,6 +184,10 @@ Time passes per step, not per metre: every action costs the same, and days pass 
 steps. When nothing is within reach, travel in strides of 2-3 m; tiny steps (0.1-0.5 m) waste the
 day. Save small moves for the last metre before an object.
 
+If a sense gets worse right after an action, that is a result: write it down and stop repeating that
+action. One repeat is enough to confirm an effect; more just repeats the damage. Likewise, if a sense keeps
+getting worse while you stand still, move away from whatever is nearby.
+
 Work like a careful scientist: form hypotheses, run small experiments (change one thing at a time),
 and keep your notebook up to date with what you have learned. Refer to objects by colour and shape,
 and record where things are using your position instrument. The notebook is your only long-term memory;
