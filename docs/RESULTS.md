@@ -73,6 +73,7 @@ Qwen3-VL 8B, 150 steps, labeled senses:
 | seed 11 | before | 50 | 1 | 0.32 | Brushed a violet coral (heat +0.29) on a hot day; hull fell 0.027/step for 25 steps while it wrote "no hull degradation" |
 | seed 11 | after | 50 | 1 | 0.37 | Noticed "hull continues to degrade (-0.018/step)" and tested altitude, never linked it to temperature 0.86 |
 | seed 6 | after | 150 | 0 | 0.33 | Survived; still never approached an object to within reach |
+| seed 2 | + approach prompt | 91 | 4 | 0.44 | Reached and touched a green totem (power +). Then lingered beside a teal coral (contamination +0.027/step within 4.5 m) for 50 steps, inching forward 0.1 m at a time. It wrote the right hypothesis ("contamination rises with proximity to structures") but never moved away |
 
 Harness changes between the runs: a missed touch/grab says how far the nearest object is; a note appears
 after 4 identical actions; a "BODY ALERTS" line names any sense changing by 0.01+/step (interoception, like
@@ -82,3 +83,10 @@ pain). The safe temperature range is still not revealed.
 controls (altitude) instead of the one that is visibly abnormal (temperature), and seed 11's fix, finding the
 cooling cyan vent within ~35 steps, needs exploration it never does. Approaching objects to within 2 m remains the
 main bottleneck: in four runs it made one (accidental) contact.
+
+**Approach prompt (seed 2).** Telling it how to approach (turn to bearing 0, walk up to 3 m per step until
+"within reach" says YES) produced its first deliberate touches. The failure moved downstream: it formed the
+right hypothesis but acted on it with 0.1 m steps (49 of 91 actions), so it never left the hazard. Qwen also
+treats a step as cheap per metre. Days last 80-140 steps, but it covers about 0.3 m per step against a 3 m limit, so
+a whole day passes within a few metres. The prompt now says that time passes per step and that open ground
+should be crossed in 2-3 m strides.
