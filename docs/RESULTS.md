@@ -91,6 +91,14 @@ treats a step as cheap per metre. Days last 80-140 steps, but it covers about 0.
 a whole day passes within a few metres. The prompt now says that time passes per step and that open ground
 should be crossed in 2-3 m strides.
 
+**Stride and "stop what hurts" prompts (seed 3).** With the stride line alone, it walked 2 m strides
+straight to a red arch on step 4. It then touched it 9 times while each touch cost 0.096 hull, and died at
+step 15. With the "stop repeating harmful actions" line, it touched the arch once, wrote "avoid touching again",
+and retreated. It then kept walking backwards (forward -1 on 132 of 150 steps, 112 m), ignoring the
+repeated-action note. It survived all 150 steps but ended with power 0.16 and hull 0.18, never found a charger,
+and scored 0.31 probe balanced accuracy. Each prompt fixes the last failure, and the model then locks onto
+the newest instruction.
+
 **Specimens restyled (2026-12-03).** The seven specimen kinds are now drawn with Stylized Nature MegaKit models,
 recoloured in their kind colour, instead of procedural shapes. They are also about 35% taller, so they stand out of
 the grass. Height feeds the simulator (carry offset, rangefinder centre), so validation shifted: 19/20 meadow seeds
