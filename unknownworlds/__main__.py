@@ -10,6 +10,12 @@ from .agents import make_agent
 from .runner import run_episode, validate
 from .world import generate_world
 
+BASE_HELP = "hand-made terrain scene (unknownworlds/bases), or 'none' for procedural terrain"
+
+
+def _base(name: str):
+    return None if name.lower() in ("none", "procedural", "") else name
+
 
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(prog="unknownworlds", description="Embodied discovery in procedurally generated alien worlds.")
@@ -17,13 +23,16 @@ def main(argv=None) -> None:
 
     g = sub.add_parser("show", help="print a world's hidden answer key (spoilers)")
     g.add_argument("--seed", type=int, required=True)
+    g.add_argument("--base", default="alien_cave", help=BASE_HELP)
 
     v = sub.add_parser("validate", help="check worlds are solvable, non-trivial and need action")
     v.add_argument("--seeds", type=str, default="0-9", help="e.g. 0-9 or 3,7,11")
+    v.add_argument("--base", default="alien_cave", help=BASE_HELP)
     v.add_argument("--steps", type=int, default=400)
 
     bl = sub.add_parser("baselines", help="headless oracle / random / hover scores per seed")
     bl.add_argument("--seeds", type=str, default="0-9")
+    bl.add_argument("--base", default="alien_cave", help=BASE_HELP)
     bl.add_argument("--steps", type=int, default=150)
     bl.add_argument("--random-runs", type=int, default=5)
 
@@ -36,6 +45,7 @@ def main(argv=None) -> None:
 
     r = sub.add_parser("run", help="run an agent in a world")
     r.add_argument("--seed", type=int, required=True)
+    r.add_argument("--base", default="alien_cave", help=BASE_HELP)
     r.add_argument("--agent", default="random", help="random | wait | oracle | ollama")
     r.add_argument("--model", default=None, help="Ollama model (default qwen3-vl:8b-instruct)")
     r.add_argument("--steps", type=int, default=300)
@@ -51,17 +61,17 @@ def main(argv=None) -> None:
 
     a = p.parse_args(argv)
     if a.cmd == "show":
-        print(generate_world(a.seed).spoiler())
+        print(generate_world(a.seed, base=_base(a.base)).spoiler())
     elif a.cmd == "validate":
         for seed in _parse_seeds(a.seeds):
-            print(json.dumps(validate(generate_world(seed), steps=a.steps)))
+            print(json.dumps(validate(generate_world(seed, base=_base(a.base)), steps=a.steps)))
     elif a.cmd == "video":
         from .replay import render_video
         print(render_video(a.run_dir, a.out, sub=a.sub, fps=a.fps, gif=a.gif))
     elif a.cmd == "baselines":
         print("seed  agent    survived  damage  balanced_acc")
         for seed in _parse_seeds(a.seeds):
-            w = generate_world(seed)
+            w = generate_world(seed, base=_base(a.base))
             rows = [("oracle", [run_episode(w, make_agent("oracle"), a.steps)]),
                     ("hover", [run_episode(w, make_agent("wait"), a.steps)]),
                     ("random", [run_episode(w, make_agent("random", seed=i), a.steps)
@@ -74,7 +84,7 @@ def main(argv=None) -> None:
     elif a.cmd == "run":
         if a.agent == "ollama" and not a.render:
             p.error("the ollama agent needs camera frames: add --render")
-        world = generate_world(a.seed)
+        world = generate_world(a.seed, base=_base(a.base))
         agent = make_agent(a.agent, seed=a.seed, model=a.model, labeled=not a.unlabeled)
         tag = agent.name.replace(":", "_").replace("/", "_")
         log_dir = Path(a.out) / f"{time.strftime('%Y%m%d-%H%M%S')}_seed{a.seed}_{tag}"

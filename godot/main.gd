@@ -23,7 +23,16 @@ var flora_mats: Array = []
 var terrain_mat: ShaderMaterial = null
 const OBJECT_SHADER := preload("res://shaders/object.gdshader")
 const TERRAIN_SHADER := preload("res://shaders/terrain.gdshader")
-const FLORA_SHADER := preload("res://shaders/flora.gdshader")
+const PROP_SHADER := preload("res://shaders/prop.gdshader")
+const CLOUD_SHADER := preload("res://shaders/cloud.gdshader")
+const ASSET_DIR := "res://assets/"
+var model_cache := {}
+var cloud_root: Node3D = null
+var cloud_mat: ShaderMaterial = null
+var accent_shift := 0.4
+var base_root: Node3D = null  # hand-made scene used as terrain; kept between loads
+var base_name := ""
+var base_props: Array = []  # [Node3D, Vector2 world xz] scene plants/crystals, hidden near objects
 var sun: DirectionalLight3D
 var agent_vp: SubViewport
 var agent_cam: Camera3D
@@ -287,6 +296,10 @@ func _make_drone() -> Node3D:
 
 func _process(_dt: float) -> void:
 	frame += 1
+	if cloud_root:
+		cloud_root.position += Vector3(0.35, 0, 0.12) * _dt
+		if cloud_root.position.x > 60.0:
+			cloud_root.position = Vector3.ZERO
 	for i in rotors.size():
 		rotors[i].rotation.y += 0.9 if i % 2 == 0 else -0.9
 	if peer == null:
@@ -360,11 +373,20 @@ func _load_world(m: Dictionary) -> void:
 		c.queue_free()
 	instances.clear()
 	var t: Dictionary = m["terrain"]
-	world_root.add_child(_build_terrain(t))
-	world_root.add_child(_build_decor(m.get("decor", [])))
+	var base = m.get("base")
+	if base:
+		_use_base(str(base["name"]), base["offset"])
+	else:
+		_use_base("", [])
+		world_root.add_child(_build_terrain(t))
 	flora_mats.clear()
+	accent_shift = float(m.get("accent_shift", 0.4))
+	for node in _build_decor(m.get("decor", [])):
+		world_root.add_child(node)
 	for node in _build_flora(m.get("flora", [])):
 		world_root.add_child(node)
+	cloud_root = _build_clouds(m.get("clouds", []))
+	world_root.add_child(cloud_root)
 	sky_mat.set_shader_parameter("ground_col", _col(t["low"]).darkened(0.35))
 	var planets: Array = m.get("planets", [])
 	var pdirs := []
@@ -407,6 +429,77 @@ func _load_world(m: Dictionary) -> void:
 			"h": float(SHAPE_HEIGHT.get(shape, 1.0)), "halo": halo, "glow": 0.0}
 		instances[int(inst["id"])] = d
 		_place(d, float(inst["x"]), float(inst["y"]), float(inst["z"]), d["scale"])
+	if base_root:
+		var pts := []
+		for inst in m["instances"]:
+			pts.append(Vector2(float(inst["x"]), float(inst["z"])))
+		var st = m.get("start")
+		if st:
+			pts.append(Vector2(float(st[0]), float(st[1])))
+		_clear_props_near(pts)
+
+
+func _use_base(name: String, offset: Array) -> void:
+	if name == base_name:
+		return
+	if base_root:
+		base_root.queue_free()
+		base_root = null
+	base_props.clear()
+	base_name = name
+	# textured hand-made scenes are brighter than the pastel terrain: calmer exposure and fog
+	env.tonemap_exposure = 1.3 if name == "" else 0.95
+	env.fog_density = 0.0045 if name == "" else 0.0025
+	env.fog_aerial_perspective = 0.35 if name == "" else 0.2
+	if name == "":
+		return
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	var path := ASSET_DIR + "worlds/" + name + "/scene.gltf"
+	if doc.append_from_file(path, state) != OK:
+		push_error("UnknownWorlds: could not load base scene " + path)
+		return
+	base_root = Node3D.new()
+	base_root.name = "Base"
+	base_root.position = Vector3(float(offset[0]), float(offset[1]), float(offset[2]))
+	add_child(base_root)
+	var scene: Node = doc.generate_scene(state)
+	base_root.add_child(scene)
+	var stack: Array = [scene]
+	while stack.size():
+		var n: Node = stack.pop_back()
+		var nm := str(n.name).to_lower()
+		if n is Node3D and (nm.begins_with("plant") or nm.begins_with("bush") or nm.begins_with("crystal")
+				or nm.begins_with("tree")) and n.get_parent() and not str(n.get_parent().name).to_lower().begins_with(nm.substr(0, 4)):
+			base_props.append([n, nm.begins_with("tree")])
+			continue
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		stack.append_array(n.get_children())
+
+
+func _clear_props_near(points: Array) -> void:
+	# hide scene plants that would overlap an object or the start, so objects stay visible
+	for item in base_props:
+		var n: Node3D = item[0]
+		var p := n.global_position
+		var aabb := AABB()
+		var first := true
+		for c in n.find_children("*", "MeshInstance3D", true, false):
+			var mi := c as MeshInstance3D
+			var b := mi.global_transform * mi.get_aabb()
+			aabb = b if first else aabb.merge(b)
+			first = false
+		if not first:
+			p = aabb.get_center()
+		var r := 1.3 if item[1] else 1.1
+		var hide := false
+		for q in points:
+			if Vector2(p.x - q.x, p.z - q.y).length() < r + (0.0 if first else min(aabb.size.x, aabb.size.z) * 0.35):
+				hide = true
+				break
+		n.visible = not hide
 
 
 func _place(d: Dictionary, x: float, base_y: float, z: float, s: float) -> void:
@@ -515,100 +608,172 @@ func _build_terrain(t: Dictionary) -> MeshInstance3D:
 	return mi
 
 
-func _flora_mm(mesh: Mesh, items: Array, is_tip: bool, glow: float) -> MultiMeshInstance3D:
-	# items: [Transform3D, Color, height, phase]
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.use_custom_data = true
-	mm.mesh = mesh
-	mm.instance_count = items.size()
-	for i in items.size():
-		mm.set_instance_transform(i, items[i][0])
-		mm.set_instance_color(i, items[i][1])
-		mm.set_instance_custom_data(i, Color(items[i][2], items[i][3], 0, 0))
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	var mat := ShaderMaterial.new()
-	mat.shader = FLORA_SHADER
-	mat.set_shader_parameter("is_tip", 1.0 if is_tip else 0.0)
-	mat.set_shader_parameter("glow_tips", glow)
-	mmi.material_override = mat
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	flora_mats.append(mat)
-	return mmi
+# --- sourced low-poly models ------------------------------------------------------
+
+const FOLIAGE_KEYS := ["leaf", "grass", "moss"]
+const STEM_KEYS := ["wood", "bark"]
+const ACCENT_KEYS := ["crystal", "colorred", "colorpurple", "coloryellow", "colorblue"]
+
+
+func _role_of(mat_name: String) -> int:
+	var n := mat_name.to_lower()
+	for k in ACCENT_KEYS:
+		if n.contains(k):
+			return 2
+	for k in FOLIAGE_KEYS:
+		if n.contains(k):
+			return 0
+	for k in STEM_KEYS:
+		if n.contains(k):
+			return 1
+	return 3
+
+
+func _load_model(name: String) -> Dictionary:
+	# Returns {"parts": [[Mesh, Transform3D, [role per surface], [colour per surface]]], "aabb": AABB}.
+	# Models are read at runtime with GLTFDocument, so they need no editor import step.
+	if model_cache.has(name):
+		return model_cache[name]
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	var out := {"parts": [], "aabb": AABB()}
+	if doc.append_from_file(ASSET_DIR + name + ".glb", state) != OK:
+		push_warning("UnknownWorlds: could not load model " + name)
+		model_cache[name] = out
+		return out
+	var root: Node = doc.generate_scene(state)
+	var first := true
+	var stack := [[root, Transform3D.IDENTITY]]
+	while stack.size() > 0:
+		var item: Array = stack.pop_back()
+		var node: Node = item[0]
+		var xf: Transform3D = item[1]
+		if node is Node3D:
+			xf = xf * (node as Node3D).transform
+		if node is MeshInstance3D and (node as MeshInstance3D).mesh:
+			var mesh: Mesh = (node as MeshInstance3D).mesh
+			var roles := []
+			var cols := []
+			for si in mesh.get_surface_count():
+				var mat := mesh.surface_get_material(si)
+				var nm: String = mat.resource_name if mat else ""
+				var col := Color(1, 1, 1)
+				if mat is BaseMaterial3D:
+					col = (mat as BaseMaterial3D).albedo_color
+				roles.append(_role_of(nm))
+				cols.append(col)
+			out["parts"].append([mesh, xf, roles, cols])
+			var bb := xf * mesh.get_aabb()
+			out["aabb"] = bb if first else (out["aabb"] as AABB).merge(bb)
+			first = false
+		for c in node.get_children():
+			stack.append([c, xf])
+	root.free()
+	model_cache[name] = out
+	return out
+
+
+func _model_mms(groups: Dictionary, sway: float) -> Array:
+	# groups: model name -> [[Transform3D (unit model -> world), Color, height, phase]]
+	var nodes := []
+	for name in groups:
+		var model := _load_model(name)
+		var items: Array = groups[name]
+		for part in model["parts"]:
+			var mesh: Mesh = (part[0] as Mesh).duplicate()  # own copy: per-world surface materials
+			var local: Transform3D = part[1]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.use_custom_data = true
+			mm.mesh = mesh
+			mm.instance_count = items.size()
+			for i in items.size():
+				mm.set_instance_transform(i, items[i][0] * local)
+				mm.set_instance_color(i, items[i][1])
+				mm.set_instance_custom_data(i, Color(items[i][2], items[i][3], 0, 0))
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			# reference brightness per role, so a model's light/dark materials keep their contrast
+			var ref := {}
+			for si in mesh.get_surface_count():
+				var r: int = part[2][si]
+				var l: float = (part[3][si] as Color).get_luminance()
+				ref[r] = maxf(float(ref.get(r, 0.0)), l)
+			for si in mesh.get_surface_count():
+				var mat := ShaderMaterial.new()
+				mat.shader = PROP_SHADER
+				var r: int = part[2][si]
+				mat.set_shader_parameter("role", r)
+				mat.set_shader_parameter("base_col", part[3][si])
+				mat.set_shader_parameter("base_lum", ref[r])
+				mat.set_shader_parameter("sway", sway)
+				mat.set_shader_parameter("accent_shift", accent_shift)
+				mesh.surface_set_material(si, mat)
+				flora_mats.append(mat)
+			nodes.append(mmi)
+	return nodes
+
+
+func _fit(name: String, height: float, rot: float, pos: Vector3, by_width := false) -> Transform3D:
+	# scale a model so its height (or footprint) matches, and stand it on the ground at pos
+	var bb: AABB = _load_model(name)["aabb"]
+	var ref: float = maxf(bb.size.x, bb.size.z) if by_width else bb.size.y
+	var s: float = height / maxf(ref, 0.001)
+	var basis := Basis(Vector3.UP, rot).scaled(Vector3(s, s, s))
+	return Transform3D(basis, pos - basis * Vector3(bb.get_center().x, bb.position.y, bb.get_center().z))
 
 
 func _build_flora(plants: Array) -> Array:
-	var stems := []
-	var tips := []
-	var spires := []
+	var groups := {}
 	for p in plants:
+		if p.size() < 10:
+			continue  # old cosmetic format
 		var x := float(p[0])
 		var z := float(p[1])
-		var y := float(p[2]) - 0.05
+		var y := float(p[2]) - 0.04
 		var ht := float(p[3])
-		var form := int(p[4])
 		var col := Color(float(p[5]), float(p[6]), float(p[7]))
-		var rot := float(p[8])
-		var phase := x * 0.7 + z * 0.5
-		var stem_col := col.darkened(0.45)
-		if form == 1:
-			for k in range(3):
-				var off := Vector3(cos(rot + k * 2.1), 0, sin(rot + k * 2.1)) * 0.12
-				var hh := ht * (0.6 + 0.2 * k)
-				var b := Basis(Vector3.UP, rot + k).scaled(Vector3(0.16, hh, 0.16))
-				spires.append([Transform3D(b, Vector3(x, y + hh * 0.5, z) + off), col.lerp(stem_col, 0.3 * k), hh, phase])
-		else:
-			var sb := Basis(Vector3.UP, rot).scaled(Vector3(1.0, ht, 1.0))
-			stems.append([Transform3D(sb, Vector3(x, y + ht * 0.5, z)), stem_col, ht, phase])
-			var tip_scale := Vector3.ONE * (0.18 + 0.12 * ht) if form == 0 else Vector3(0.45 + 0.35 * ht, 0.16 + 0.08 * ht, 0.45 + 0.35 * ht)
-			tips.append([Transform3D(Basis(Vector3.UP, rot).scaled(tip_scale), Vector3(x, y + ht, z)), col, ht, phase])
-	var stem_mesh := CylinderMesh.new()
-	stem_mesh.top_radius = 0.025
-	stem_mesh.bottom_radius = 0.05
-	stem_mesh.height = 1.0
-	stem_mesh.radial_segments = 6
-	stem_mesh.rings = 3
-	var tip_mesh := SphereMesh.new()
-	tip_mesh.radius = 0.5
-	tip_mesh.height = 1.0
-	tip_mesh.radial_segments = 12
-	tip_mesh.rings = 6
-	var spire_mesh := CylinderMesh.new()
-	spire_mesh.top_radius = 0.0
-	spire_mesh.bottom_radius = 0.5
-	spire_mesh.height = 1.0
-	spire_mesh.radial_segments = 6
-	spire_mesh.rings = 3
-	return [_flora_mm(stem_mesh, stems, false, 0.0), _flora_mm(tip_mesh, tips, true, 1.0),
-		_flora_mm(spire_mesh, spires, false, 0.25)]
+		var name: String = p[9]
+		if not groups.has(name):
+			groups[name] = []
+		groups[name].append([_fit(name, ht, float(p[8]), Vector3(x, y, z)), col, ht, x * 0.7 + z * 0.5])
+	return _model_mms(groups, 1.0)
 
 
-func _build_decor(rocks: Array) -> MultiMeshInstance3D:
-	var mesh := SphereMesh.new()
-	mesh.radius = 0.5
-	mesh.height = 1.0
-	mesh.radial_segments = 5
-	mesh.rings = 3
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = mesh
-	mm.instance_count = rocks.size()
-	for i in rocks.size():
-		var r: Array = rocks[i]
-		var basis := Basis(Vector3.UP, float(r[6])).scaled(Vector3(float(r[3]), float(r[4]), float(r[5])))
-		mm.set_instance_transform(i, Transform3D(basis, Vector3(float(r[0]), float(r[2]) + float(r[4]) * 0.2, float(r[1]))))
-		mm.set_instance_color(i, Color(float(r[7]), float(r[8]), float(r[9])))
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.roughness = 1.0
-	mmi.material_override = mat
-	return mmi
+func _build_decor(rocks: Array) -> Array:
+	var groups := {}
+	for r in rocks:
+		if r.size() < 9:
+			continue  # old cosmetic format
+		var name: String = r[8]
+		var size := float(r[3])
+		var crater := name.contains("crater")
+		var y := float(r[2]) - (0.02 if crater else size * 0.12)
+		if not groups.has(name):
+			groups[name] = []
+		groups[name].append([_fit(name, size, float(r[4]), Vector3(float(r[0]), y, float(r[1])), true),
+			Color(float(r[5]), float(r[6]), float(r[7])), size, 0.0])
+	return _model_mms(groups, 0.0)
+
+
+func _build_clouds(clouds: Array) -> Node3D:
+	var root := Node3D.new()
+	cloud_mat = ShaderMaterial.new()
+	cloud_mat.shader = CLOUD_SHADER
+	for c in clouds:
+		var name: String = c[5]
+		var model := _load_model(name)
+		var xf := _fit(name, float(c[3]), float(c[4]), Vector3(float(c[0]), float(c[2]), float(c[1])), true)
+		for part in model["parts"]:
+			var mi := MeshInstance3D.new()
+			mi.mesh = part[0]
+			mi.transform = xf * part[1]
+			mi.material_override = cloud_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(mi)
+	return root
 
 
 # --- per-frame view --------------------------------------------------------------
@@ -629,7 +794,7 @@ func _apply_view(m: Dictionary) -> void:
 	var top := _col(e["sky_top"])
 	var horizon := _col(e["sky_horizon"])
 	env.fog_light_color = horizon
-	env.ambient_light_energy = float(e["ambient"])
+	env.ambient_light_energy = float(e["ambient"]) * (1.0 if base_name == "" else 0.75)
 	sun.light_color = _col(e["light_color"])
 	sun.light_energy = float(e["light_energy"])
 	sun.rotation = Vector3(-deg_to_rad(float(e["light_elev"])), deg_to_rad(float(e["light_azim"])), 0)
@@ -646,6 +811,9 @@ func _apply_view(m: Dictionary) -> void:
 	sky_mat.set_shader_parameter("stars", 1.0 if night else 0.0)
 	for fm in flora_mats:
 		fm.set_shader_parameter("night", 1.0 if night else 0.0)
+	if cloud_mat:
+		cloud_mat.set_shader_parameter("sky_tint", horizon.lerp(top, 0.4))
+		cloud_mat.set_shader_parameter("night", 1.0 if night else 0.0)
 
 	for s in m["instances"]:
 		var d = instances.get(int(s[0]))

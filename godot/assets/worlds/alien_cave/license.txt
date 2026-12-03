@@ -1,0 +1,11 @@
+Model Information:
+* title:	Polygonal Alien Cave Nature Asset Package
+* source:	https://sketchfab.com/3d-models/polygonal-alien-cave-nature-asset-package-db7fe0becd974b158ff0b8a3013b7c69
+* author:	Aligned Games (https://sketchfab.com/Johannesnienaber)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Polygonal Alien Cave Nature Asset Package" (https://sketchfab.com/3d-models/polygonal-alien-cave-nature-asset-package-db7fe0becd974b158ff0b8a3013b7c69) by Aligned Games (https://sketchfab.com/Johannesnienaber) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

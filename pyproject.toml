@@ -16,3 +16,6 @@ unknownworlds = "unknownworlds.__main__:main"
 
 [tool.setuptools]
 packages = ["unknownworlds"]
+
+[tool.setuptools.package-data]
+unknownworlds = ["bases/*.json"]

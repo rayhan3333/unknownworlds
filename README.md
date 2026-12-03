@@ -2,7 +2,7 @@
 
 ![Qwen3-VL exploring seed 3](docs/demo.gif)
 
-[Full-quality video](docs/demo_seed3_qwen3vl.mp4): Qwen3-VL 8B exploring a generated world, replayed about 23× faster.
+[Full-quality video](docs/demo_seed3_qwen3vl.mp4): Qwen3-VL 8B exploring seed 3 in the alien-basin world, replayed about 30× faster.
 
 A hover drone is dropped onto a procedurally generated alien planet. It sees through a camera and feels
 its body (power, temperature, hull, contamination). It has to discover the planet's **hidden laws**:
@@ -11,7 +11,9 @@ them out before its body fails.
 
 - Laws come from a seeded random rule grammar, not an LLM, so they can't be recalled and they double as
   an exact answer key.
-- A deterministic Python simulator drives a Godot 4 low-poly renderer.
+- A deterministic Python simulator drives a Godot 4 low-poly renderer. The default terrain is a hand-made
+  alien basin (baked to a heightfield for the simulator); seeds place the objects, laws, sky and weather on it.
+  `--base none` switches to fully procedural terrain.
 - Every world is validated: an oracle survives, random play dies, and hovering in place dies.
 - Agents are scored on survival plus a post-episode quiz about what each object does.
 
@@ -22,4 +24,6 @@ python -m unknownworlds video runs/<run_dir> --gif                              
 ```
 
 Requires Python 3.10+, [Godot 4](https://godotengine.org), and optionally [Ollama](https://ollama.com)
-and ffmpeg. First results: [docs/RESULTS.md](docs/RESULTS.md). MIT licensed.
+and ffmpeg. First results: [docs/RESULTS.md](docs/RESULTS.md). Code is MIT licensed. Art: "Polygonal Alien Cave Nature
+Asset Package" by Aligned Games (CC-BY-4.0), plus CC0 models by [Kenney](https://kenney.nl) and
+[Quaternius](https://quaternius.com); see [credits](godot/assets/CREDITS.md).

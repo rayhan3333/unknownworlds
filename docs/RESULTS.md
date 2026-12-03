@@ -49,3 +49,14 @@ stationary") rather than tested rules.
 2. **Proximity versus contact versus condition is a sharp discriminator.** Agents spot correlations
    but don't run the controlled experiment ("back away, wait, compare") that would separate them.
 3. **Longer episodes (400+ steps) are needed** for survival to discriminate, or a harsher energy budget.
+
+## Hand-made base world (alien basin), 2026-12-02
+
+The default terrain is now a hand-made scene ("Polygonal Alien Cave Nature Asset Package", CC-BY) baked to a
+heightfield. On it, 18/20 seeds validate (invalid: 7, 9). Laws per seed are identical to the procedural terrain.
+
+- **Agent fix:** long notebooks pushed Qwen's reply past the 700-token limit, so every reply after about step 80 was
+  truncated JSON and the drone just hovered (56 errors in 150 steps). Action fields now come before the notebook in
+  the schema, the budget is 1200 tokens, and truncated replies keep their action.
+- **Seed 3, 150 steps after the fix:** survived with no damage, 0 agent errors, moved 19 m, never touched an object.
+  Probe balanced accuracy was 0.41, around chance.

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import math
 import random
 import urllib.request
@@ -179,8 +180,8 @@ and keep your notebook up to date with what you have learned. Refer to objects b
 and record where things are using your position instrument. The notebook is your only long-term memory;
 keep it under 800 characters. Keep "observation" to one sentence.
 
-Reply with JSON: {{"observation": "...", "notebook": "...", "turn": 0, "forward": 0, "right": 0, "up": 0,
-"tilt": -10, "interact": "none"}}"""
+Reply with JSON: {{"observation": "...", "turn": 0, "forward": 0, "right": 0, "up": 0, "tilt": -10,
+"interact": "none", "notebook": "..."}}"""
 
 
 def _fmt_action(a: dict | None) -> str:
@@ -209,7 +210,7 @@ class OllamaAgent:
         self.last_note: dict | None = None
         self.errors = 0
 
-    def _chat(self, messages: list, schema: dict, num_predict: int = 700) -> dict:
+    def _chat(self, messages: list, schema: dict, num_predict: int = 1200) -> dict:
         body = {
             "model": self.model, "messages": messages, "stream": False, "format": schema,
             "options": {"temperature": self.temperature, "num_ctx": 8192, "num_predict": num_predict},
@@ -219,7 +220,20 @@ class OllamaAgent:
                                      headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:
             content = json.loads(resp.read())["message"]["content"]
-        return json.loads(content)
+        try:
+            return json.loads(content)
+        except json.JSONDecodeError:
+            # usually a reply cut off by the token limit: recover the fields that did arrive
+            out = {}
+            for k, v in re.findall(r'"(\w+)"\s*:\s*(-?\d+(?:\.\d+)?|"(?:[^"\\]|\\.)*")', content):
+                try:
+                    out[k] = json.loads(v)
+                except json.JSONDecodeError:
+                    pass
+            if not out:
+                raise
+            out["_truncated"] = True
+            return out
 
     @staticmethod
     def _senses_line(obs: dict) -> str:
@@ -258,14 +272,19 @@ class OllamaAgent:
         schema = {
             "type": "object",
             "properties": {
-                "observation": {"type": "string"}, "notebook": {"type": "string"},
+                # actions before the notebook, so a long notebook can never cut off the action
+                "observation": {"type": "string"},
                 "turn": num, "forward": num, "right": num, "up": num, "tilt": num,
                 "interact": {"type": "string", "enum": list(INTERACTIONS)},
+                "notebook": {"type": "string"},
             },
-            "required": ["observation", "notebook", "turn", "forward", "right", "up", "tilt", "interact"],
+            "required": ["observation", "turn", "forward", "right", "up", "tilt", "interact", "notebook"],
         }
         try:
             out = self._chat([{"role": "system", "content": self.system}, msg], schema)
+            if out.pop("_truncated", False):
+                self.errors += 1  # counted, but the recovered action is still used
+                out.pop("notebook", None)
             self.notebook = str(out.get("notebook", self.notebook))[:1200]
             self.last_note = {"observation": out.get("observation", ""), "notebook": self.notebook}
             return {k: out.get(k) for k in ("turn", "forward", "right", "up", "tilt", "interact")}

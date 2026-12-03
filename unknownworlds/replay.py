@@ -53,7 +53,7 @@ def render_video(run_dir: str | Path, out: str | Path | None = None, sub: int = 
     # Rebuild the exact stored world (terrain, objects, laws) so the replay can't diverge,
     # but restyle it with the current generator's purely cosmetic palette and dressing.
     world = world_from_dict(json.loads((run_dir / "world.json").read_text()))
-    fresh = generate_world(world.seed)
+    fresh = generate_world(world.seed, base=world.base)
     for attr in ("terrain_low", "terrain_high", "sky_day", "sky_night", "sun_tint", "moon_tint"):
         setattr(world, attr, getattr(fresh, attr))
     generate_cosmetics(world)

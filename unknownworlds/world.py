@@ -7,8 +7,10 @@ laws are an exact answer key, and the laws cannot be recalled from training data
 from __future__ import annotations
 
 import colorsys
+import json
 import math
 import random
+from pathlib import Path
 from dataclasses import asdict, dataclass, field
 
 BODY_VARS = ("energy", "heat", "integrity", "contamination")
@@ -111,10 +113,14 @@ class World:
     lapse: float = 0.0  # change of ambient heat target per metre of altitude
     sun_tint: tuple = (1.0, 1.0, 1.0)
     moon_tint: tuple = (0.6, 0.7, 1.0)
-    decor: list = field(default_factory=list)  # [x, z, y, sx, sy, sz, rot, r, g, b] purely visual rocks
-    flora: list = field(default_factory=list)  # [x, z, y, height, form, r, g, b, rot] purely visual plants
+    decor: list = field(default_factory=list)  # [x, z, y, size, rot, r, g, b, model] purely visual rocks
+    flora: list = field(default_factory=list)  # [x, z, y, height, form, r, g, b, rot, model] purely visual plants
+    clouds: list = field(default_factory=list)  # [x, z, altitude, size, rot, model] drifting clouds
     planets: list = field(default_factory=list)  # [azim, elev, radius_deg, r, g, b, ring] sky bodies
     cliff: tuple = (0.4, 0.35, 0.35)
+    accent_shift: float = 0.4  # hue offset of mushroom-cap / crystal accents
+    base: str | None = None  # hand-made scene used as terrain (see unknownworlds/bases), or None
+    base_offset: list = field(default_factory=lambda: [0.0, 0.0, 0.0])  # scene -> world translation
     meta: dict = field(default_factory=dict)
 
     # --- geometry -----------------------------------------------------------
@@ -186,6 +192,10 @@ class World:
                 for i in self.instances
             ],
             "decor": self.decor,
+            "clouds": self.clouds,
+            "base": {"name": self.base, "offset": self.base_offset} if self.base else None,
+            "start": list(self.start[:2]),
+            "accent_shift": self.accent_shift,
         }
 
     def spoiler(self) -> str:
@@ -293,43 +303,110 @@ def _rules_for(role: str, k: Kind, rng: random.Random, hot_day: bool) -> list:
     return R
 
 
+# Low-poly models (Kenney Nature/Space kits, Quaternius clouds: CC0) live in godot/assets.
+# Godot recolours them per world: foliage takes the species colour, caps and crystals a
+# hue-shifted accent that glows at night, rock takes the instance tint.
+FLORA_MODELS = {
+    "tree": ["nature/tree_plateau", "nature/tree_fat", "nature/tree_cone", "nature/tree_pineRoundC",
+             "nature/tree_pineRoundE", "nature/tree_palmDetailedTall", "nature/tree_palmBend",
+             "nature/tree_blocks", "nature/tree_detailed", "nature/tree_thin", "nature/tree_oak"],
+    "mushroom": ["nature/mushroom_redTall", "nature/mushroom_tanTall", "nature/mushroom_redGroup",
+                 "nature/mushroom_tanGroup", "nature/mushroom_red"],
+    "cactus": ["nature/cactus_tall", "nature/cactus_short"],
+    "shrub": ["nature/plant_bushLarge", "nature/plant_bushDetailed", "nature/plant_bushLargeTriangle",
+              "nature/plant_flatTall"],
+    "crystal": ["space/rock_crystals", "space/rock_crystalsLargeA", "space/rock_crystalsLargeB"],
+}
+# (category, height range in metres, plants per patch)
+FLORA_SIZES = {"tree": (3.2, 5.5, (1, 3)), "mushroom": (0.7, 1.9, (3, 9)), "cactus": (0.9, 2.2, (2, 6)),
+               "shrub": (0.45, 1.0, (4, 12)), "crystal": (0.8, 1.9, (2, 6))}
+ROCK_MODELS = ["nature/rock_largeA", "nature/rock_largeB", "nature/rock_largeC", "nature/rock_largeD",
+               "nature/rock_largeE", "nature/rock_largeF", "nature/rock_smallA", "nature/rock_smallC",
+               "nature/rock_smallE", "nature/rock_smallG", "nature/rock_smallI", "nature/rock_smallFlatA",
+               "nature/rock_smallFlatB", "nature/stone_largeA", "nature/stone_largeB", "nature/stone_largeC",
+               "nature/stone_largeD", "space/rock", "space/rock_largeA", "space/rock_largeB",
+               "space/rocks_smallA", "space/rocks_smallB", "space/meteor", "space/meteor_detailed",
+               "space/meteor_half"]
+TALL_ROCK_MODELS = ["nature/stone_tallA", "nature/stone_tallB", "nature/stone_tallC", "nature/stone_tallE",
+                    "nature/stone_tallG", "nature/stone_tallI"]
+CRATER_MODELS = ["space/crater", "space/craterLarge"]
+CLOUD_MODELS = ["clouds/cloud_0", "clouds/cloud_1", "clouds/cloud_2", "clouds/cloud_3", "clouds/cloud_4"]
+
+
 def generate_cosmetics(world: World) -> None:
-    """Purely visual dressing (rocks, plants, sky planets, cliff colour). It never affects the
-    simulation and uses its own random stream, so it can be regenerated for any stored world."""
+    """Purely visual dressing (rocks, plants, clouds, sky planets, cliff colour). It never affects
+    the simulation and uses its own random stream, so it can be regenerated for any stored world."""
     rng = random.Random(world.seed * 104729 + 3)
     size = world.size
     low, high = world.terrain_low, world.terrain_high
     h_low = colorsys.rgb_to_hsv(*low)[0]
     world.cliff = _hsv(h_low + rng.uniform(-0.12, 0.12), rng.uniform(0.25, 0.45), rng.uniform(0.35, 0.5))
+    world.accent_shift = round(rng.choice([0.33, 0.45, 0.55, 0.67]) + rng.uniform(-0.05, 0.05), 3)
 
     def clear_of_objects(x, z, d):
+        if math.hypot(x - world.start[0], z - world.start[1]) < max(d, 2.5):
+            return False
         return all(math.hypot(x - i.x, z - i.z) >= d for i in world.instances)
 
-    world.decor = []
-    for _ in range(140):
-        x, z = rng.uniform(1, size - 1), rng.uniform(1, size - 1)
-        s = rng.uniform(0.15, 0.6) * (2.4 if _maybe(rng, 0.08) else 1.0)
-        tint = [round(min(1.0, c * rng.uniform(0.75, 1.15)), 3) for c in (world.cliff if _maybe(rng, 0.6) else low)]
-        world.decor.append([round(x, 2), round(z, 2), round(world.height_at(x, z), 3),
-                            round(s * rng.uniform(0.8, 1.6), 3), round(s * rng.uniform(0.5, 1.0), 3),
-                            round(s * rng.uniform(0.8, 1.6), 3), round(rng.uniform(0, math.tau), 3), *tint])
+    def tint(base, lo=0.8, hi=1.15):
+        return [round(min(1.0, c * rng.uniform(lo, hi)), 3) for c in base]
 
-    # alien plants: a few species per planet, each with its own colour, clustered in patches
-    species = [(rng.randrange(3), _hsv(rng.random(), rng.uniform(0.45, 0.8), rng.uniform(0.7, 0.95)),
-                rng.uniform(0.4, 1.1)) for _ in range(3)]
+    world.decor = []
     world.flora = []
-    for _ in range(26):
+    if world.base:  # the hand-made scene brings its own rocks and plants
+        _sky_dressing(world, rng)
+        return
+    rock_col = world.cliff if _maybe(rng, 0.5) else _hsv(h_low + rng.uniform(-0.2, 0.2), rng.uniform(0.15, 0.35),
+                                                          rng.uniform(0.55, 0.75))
+    for _ in range(120):
+        x, z = rng.uniform(1, size - 1), rng.uniform(1, size - 1)
+        r = rng.random()
+        if r < 0.08:
+            model, s = rng.choice(TALL_ROCK_MODELS), rng.uniform(1.2, 3.0)
+        elif r < 0.14:
+            model, s = rng.choice(CRATER_MODELS), rng.uniform(2.0, 4.5)
+        else:
+            model, s = rng.choice(ROCK_MODELS), rng.uniform(0.3, 1.0) * (2.2 if _maybe(rng, 0.1) else 1.0)
+        if not clear_of_objects(x, z, 0.8 + s * 0.6):
+            continue
+        world.decor.append([round(x, 2), round(z, 2), round(world.height_at(x, z), 3), round(s, 3),
+                            round(rng.uniform(0, math.tau), 3), *tint(rock_col if _maybe(rng, 0.7) else low), model])
+
+    # alien plants: a few species per planet, each with its own model and colour, clustered in patches
+    cats = ["tree"] + rng.sample(["mushroom", "cactus", "shrub", "crystal"], 3)
+    species = []
+    for cat in cats:
+        lo_h, hi_h, per = FLORA_SIZES[cat]
+        col = _hsv(rng.random(), rng.uniform(0.4, 0.75), rng.uniform(0.7, 0.95))
+        species.append((cat, rng.choice(FLORA_MODELS[cat]), col, rng.uniform(lo_h, hi_h), per))
+    world.flora = []
+    for patch in range(32):
         cx, cz = rng.uniform(3, size - 3), rng.uniform(3, size - 3)
-        sp = rng.randrange(len(species))
-        form, col, hgt = species[sp]
-        for _ in range(rng.randint(4, 12)):
-            x = min(max(cx + rng.gauss(0, 2.2), 1), size - 1)
-            z = min(max(cz + rng.gauss(0, 2.2), 1), size - 1)
-            if not clear_of_objects(x, z, 1.6):
+        form = 0 if patch < 10 else rng.randrange(1, len(species))
+        cat, model, col, hgt, per = species[form]
+        spread = 3.5 if cat == "tree" else 2.2
+        for _ in range(rng.randint(*per)):
+            x = min(max(cx + rng.gauss(0, spread), 1), size - 1)
+            z = min(max(cz + rng.gauss(0, spread), 1), size - 1)
+            if not clear_of_objects(x, z, 3.5 if cat == "tree" else 1.6):
                 continue
-            c = [round(min(1.0, v * rng.uniform(0.85, 1.15)), 3) for v in col]
+            m = model if _maybe(rng, 0.7) else rng.choice(FLORA_MODELS[cat])
             world.flora.append([round(x, 2), round(z, 2), round(world.height_at(x, z), 3),
-                                round(hgt * rng.uniform(0.6, 1.4), 3), form, *c, round(rng.uniform(0, math.tau), 3)])
+                                round(hgt * rng.uniform(0.7, 1.3), 3), form, *tint(col, 0.85, 1.15),
+                                round(rng.uniform(0, math.tau), 3), m])
+
+    _sky_dressing(world, rng)
+
+
+def _sky_dressing(world: World, rng: random.Random) -> None:
+    size = world.size
+    top = max(world.heights)
+    # low-poly clouds drifting high above the valley (and above any cliffs)
+    world.clouds = []
+    for _ in range(rng.randint(8, 16)):
+        world.clouds.append([round(rng.uniform(-30, size + 30), 1), round(rng.uniform(-30, size + 30), 1),
+                             round(max(top + 6, 0) + rng.uniform(8, 18), 1), round(rng.uniform(8, 18), 1),
+                             round(rng.uniform(0, math.tau), 3), rng.choice(CLOUD_MODELS)])
 
     # planets and moons hanging in the sky: [azimuth deg, elevation deg, radius deg, r, g, b, ring]
     world.planets = []
@@ -352,12 +429,59 @@ def world_from_dict(d: dict) -> World:
             d[key] = tuple(d[key])
     known = World.__dataclass_fields__
     w = World(**{k: v for k, v in d.items() if k in known})
-    if not w.flora:
-        generate_cosmetics(w)
+    if not w.clouds or (w.flora and not isinstance(w.flora[0][-1], str)):
+        generate_cosmetics(w)  # older runs stored the previous cosmetic format
     return w
 
 
-def generate_world(seed: int, size: float = 64.0, res: int = 65) -> World:
+DEFAULT_BASE = "alien_cave"
+
+
+def load_base(name: str) -> dict:
+    """A baked hand-made scene: heightfield, walkable-floor mask and scene offset."""
+    return json.loads((Path(__file__).parent / "bases" / f"{name}.json").read_text())
+
+
+def _apply_base(world: World, name: str) -> None:
+    """Swap the procedural terrain for a baked hand-made scene and re-place the start and
+    objects on its walkable floor. Uses its own random stream, so the laws are unchanged."""
+    b = load_base(name)
+    world.base, world.base_offset = name, b["offset"]
+    world.size, world.res, world.heights = b["size"], b["res"], b["heights"]
+    res, cell = b["res"], b["size"] / (b["res"] - 1)
+    floor = [(i * cell, j * cell) for j in range(res) for i in range(res) if b["floor"][j * res + i]]
+    # keep away from the floor's edge so objects never sit against a cliff
+    fset = {(round(x / cell), round(z / cell)) for x, z in floor}
+    inner = [(x, z) for x, z in floor
+             if all((round(x / cell) + di, round(z / cell) + dj) in fset for di in (-2, 0, 2) for dj in (-2, 0, 2))]
+    cx = sum(x for x, _ in inner) / len(inner)
+    cz = sum(z for _, z in inner) / len(inner)
+    sx, sz = min(inner, key=lambda p: math.hypot(p[0] - cx, p[1] - cz))
+    world.start = (sx, sz, world.start[2])
+    # the basin is smaller than a procedural map: keep at most 4 objects per kind
+    kept, per = [], {}
+    for inst in world.instances:
+        per[inst.kind] = per.get(inst.kind, 0) + 1
+        if per[inst.kind] <= 4:
+            inst.id = len(kept)
+            kept.append(inst)
+    world.instances = kept
+    rng = random.Random(world.seed * 31337 + 5)
+    placed = []
+    for inst in world.instances:
+        for spacing in (3.4, 3.0, 2.6, 2.2, 1.8):
+            cands = [p for p in inner if math.hypot(p[0] - sx, p[1] - sz) >= 3.5
+                     and all(math.hypot(p[0] - q[0], p[1] - q[1]) >= spacing for q in placed)]
+            if cands:
+                break
+        x, z = rng.choice(cands)
+        x += rng.uniform(-0.3, 0.3)
+        z += rng.uniform(-0.3, 0.3)
+        placed.append((x, z))
+        inst.x, inst.z = round(x, 3), round(z, 3)
+
+
+def generate_world(seed: int, size: float = 64.0, res: int = 65, base: str | None = DEFAULT_BASE) -> World:
     rng = random.Random(seed)
     heights = _value_noise(rng, res)
     # mountain rim hides the edge of the map
@@ -437,6 +561,8 @@ def generate_world(seed: int, size: float = 64.0, res: int = 65) -> World:
         moon_tint=_hsv(rng2.random(), rng2.uniform(0.2, 0.6), 0.9),
         meta={"hot_day": hot_day, "generator": "rule-grammar-v2"},
     )
+    if base:
+        _apply_base(world, base)
     for inst in instances:
         inst.y = round(world.height_at(inst.x, inst.z), 3)
     generate_cosmetics(world)
