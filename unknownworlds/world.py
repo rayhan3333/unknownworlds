@@ -120,6 +120,7 @@ class World:
     decor: list = field(default_factory=list)  # [x, z, y, size, rot, r, g, b, model] purely visual rocks
     flora: list = field(default_factory=list)  # [x, z, y, height, form, r, g, b, rot, model] purely visual plants
     clouds: list = field(default_factory=list)  # [x, z, altitude, size, rot, model] drifting clouds
+    biome: str = ""  # meadow / fungal / barrens / taiga (procedural worlds; purely visual)
     grass: dict | None = None  # ground-cover carpet spec (procedural worlds), scattered by the renderer
     planets: list = field(default_factory=list)  # [azim, elev, radius_deg, r, g, b, ring] sky bodies
     cliff: tuple = (0.4, 0.35, 0.35)
@@ -349,7 +350,24 @@ MEADOW_FLORA = [
     ("bloom", ["meadow/Flower_3_Group", "meadow/Flower_4_Group"], (0.9, 1.8), (3, 7), 1.4),
     ("shroom", ["meadow/Mushroom_Common", "meadow/Mushroom_Laetiporus"], (0.9, 2.6), (2, 6), 1.5),
     ("bush", ["meadow/Bush_Common", "meadow/Bush_Common_Flowers"], (0.9, 1.6), (3, 7), 1.5),
+    ("crystal", ["space/rock_crystals", "space/rock_crystalsLargeA", "space/rock_crystalsLargeB"],
+     (1.2, 3.2), (2, 6), 1.8),
+    ("spire", ["nature/stone_tallA", "nature/stone_tallB", "nature/stone_tallC", "nature/stone_tallG"],
+     (2.5, 6.0), (1, 3), 2.5),
 ]
+FLORA_BY_CAT = {c[0]: c for c in MEADOW_FLORA}
+# Biomes: which plant categories grow, which are the big "landmark" ones, how many landmark /
+# understorey patches, how thick the grass is, and how saturated the ground is.
+BIOMES = {
+    "meadow": dict(big=["conifer", "tree"], small=["giant", "bloom", "shroom", "bush"], patches=(12, 22),
+                   density=(3.5, 4.5), grass_h=(0.35, 0.6), rocks=70, ground_sat=1.0, scale={}),
+    "fungal": dict(big=["shroom", "tree"], small=["giant", "bloom", "bush"], patches=(14, 20),
+                   density=(3.0, 4.0), grass_h=(0.3, 0.45), rocks=50, ground_sat=1.0, scale={"shroom": 2.4}),
+    "barrens": dict(big=["spire", "crystal"], small=["crystal", "giant", "shroom"], patches=(10, 14),
+                    density=(1.2, 1.8), grass_h=(0.2, 0.35), rocks=150, ground_sat=0.55, scale={"crystal": 1.3}),
+    "taiga": dict(big=["conifer"], small=["bush", "giant", "bloom"], patches=(22, 14),
+                  density=(3.0, 4.0), grass_h=(0.4, 0.65), rocks=80, ground_sat=0.9, scale={"conifer": 1.15}),
+}
 MEADOW_ROCKS = ["meadow/Rock_Medium_1", "meadow/Rock_Medium_2", "meadow/Rock_Medium_3",
                 "meadow/Pebble_Round_1", "meadow/Pebble_Round_3"]
 MEADOW_GRASS = ["meadow/Grass_Common_Short", "meadow/Grass_Common_Tall", "meadow/Grass_Wispy_Tall",
@@ -390,21 +408,24 @@ def generate_cosmetics(world: World) -> None:
 def _meadow(world: World, rng: random.Random, clear_of_objects) -> None:
     """Vivid alien meadow: a grass carpet, giant recoloured plants, pale rocks and a saturated sky."""
     size = world.size
+    world.biome = rng.choice(["meadow", "meadow", "fungal", "barrens", "taiga"])
+    bio = BIOMES[world.biome]
     g_hue, s_hue = rng.choice(MEADOW_SCHEMES)
     g_hue = (g_hue + rng.uniform(-0.03, 0.03)) % 1.0
     s_hue = (s_hue + rng.uniform(-0.03, 0.03)) % 1.0
     # ground and carpet: dark saturated roots, bright tips, a second hue in patches
-    world.terrain_low = _hsv(g_hue, rng.uniform(0.62, 0.72), rng.uniform(0.6, 0.66))
-    world.terrain_high = _hsv(g_hue + rng.uniform(-0.04, 0.04), rng.uniform(0.55, 0.65), rng.uniform(0.7, 0.78))
+    gs = bio["ground_sat"]
+    world.terrain_low = _hsv(g_hue, rng.uniform(0.62, 0.72) * gs, rng.uniform(0.6, 0.66))
+    world.terrain_high = _hsv(g_hue + rng.uniform(-0.04, 0.04), rng.uniform(0.55, 0.65) * gs, rng.uniform(0.7, 0.78))
     world.cliff = _hsv(g_hue + rng.uniform(-0.1, 0.1), rng.uniform(0.2, 0.35), rng.uniform(0.45, 0.6))
     alt_hue = g_hue + rng.choice([-1, 1]) * rng.uniform(0.09, 0.18)
     world.grass = {
         "models": MEADOW_GRASS,
-        "root": list(_hsv(g_hue, rng.uniform(0.7, 0.85), rng.uniform(0.4, 0.48))),
+        "root": list(_hsv(g_hue, rng.uniform(0.7, 0.85) * gs, rng.uniform(0.4, 0.48))),
         "tip": list(_hsv(g_hue + rng.uniform(-0.03, 0.03), rng.uniform(0.6, 0.78), rng.uniform(0.72, 0.85))),
         "alt": list(_hsv(alt_hue, rng.uniform(0.6, 0.78), rng.uniform(0.72, 0.85))),
-        "density": round(rng.uniform(3.5, 4.5), 2),  # clumps per square metre
-        "height": round(rng.uniform(0.35, 0.6), 2),
+        "density": round(rng.uniform(*bio["density"]), 2),  # clumps per square metre
+        "height": round(rng.uniform(*bio["grass_h"]), 2),
         "seed": rng.randrange(1 << 30),
     }
     world.sky_day = _hsv(s_hue, rng.uniform(0.68, 0.85), rng.uniform(0.85, 0.95))
@@ -412,7 +433,7 @@ def _meadow(world: World, rng: random.Random, clear_of_objects) -> None:
 
     # pale rocks, slightly tinted by the sky
     rock_col = _hsv(s_hue + rng.uniform(-0.05, 0.05), rng.uniform(0.08, 0.2), rng.uniform(0.7, 0.85))
-    for _ in range(70):
+    for _ in range(bio["rocks"]):
         x, z = rng.uniform(1, size - 1), rng.uniform(1, size - 1)
         big = _maybe(rng, 0.25)
         s = rng.uniform(1.6, 4.0) if big else rng.uniform(0.3, 1.0)
@@ -424,23 +445,27 @@ def _meadow(world: World, rng: random.Random, clear_of_objects) -> None:
                             *[round(min(1.0, c * rng.uniform(0.9, 1.08)), 3) for c in rock_col], model])
 
     # plant species: hues spread around the wheel away from the grass, so they pop
-    cats = [MEADOW_FLORA[0], MEADOW_FLORA[1]] + rng.sample(MEADOW_FLORA[2:], 3)
+    small = rng.sample(bio["small"], min(3, len(bio["small"])))
+    cats = [FLORA_BY_CAT[c] for c in bio["big"] + small]
+    nbig = len(bio["big"])
     species = []
     for i, (cat, models, (lo_h, hi_h), per, gap) in enumerate(cats):
         hue = g_hue + 0.5 + (i - 2) * 0.13 + rng.uniform(-0.04, 0.04)
         col = _hsv(hue, rng.uniform(0.6, 0.85), rng.uniform(0.8, 1.0))
-        species.append((cat, models, col, rng.uniform(lo_h, hi_h), per, gap))
+        k = bio["scale"].get(cat, 1.0) if i < nbig else 1.0
+        species.append((cat, models, col, rng.uniform(lo_h, hi_h) * k, per, gap * min(k, 1.5)))
     sx, sz = world.start[0], world.start[1]
-    for patch in range(34):
+    n_big, n_small = bio["patches"]
+    for patch in range(n_big + n_small):
         cx, cz = rng.uniform(2, size - 2), rng.uniform(2, size - 2)
-        form = rng.randrange(2) if patch < 12 else rng.randrange(2, len(species))
+        form = rng.randrange(nbig) if patch < n_big else rng.randrange(nbig, len(species))
         cat, models, col, hgt, per, gap = species[form]
         main = rng.choice(models)
-        spread = 4.0 if form < 2 else 2.2
+        spread = 4.0 if form < nbig else 2.2
         for _ in range(rng.randint(*per)):
             x = min(max(cx + rng.gauss(0, spread), 1), size - 1)
             z = min(max(cz + rng.gauss(0, spread), 1), size - 1)
-            if not clear_of_objects(x, z, gap) or math.hypot(x - sx, z - sz) < (7.0 if form < 2 else 4.5):
+            if not clear_of_objects(x, z, gap) or math.hypot(x - sx, z - sz) < (7.0 if form < nbig else 4.5):
                 continue
             m = main if _maybe(rng, 0.6) else rng.choice(models)
             world.flora.append([round(x, 2), round(z, 2), round(world.height_at(x, z), 3),
