@@ -46,5 +46,41 @@ class TestFeedback(unittest.TestCase):
         self.assertIn("m away", sim.step({"interact": "touch"}))
 
 
+class TestAgentAids(unittest.TestCase):
+    def _beside(self, sim, inst):
+        sim.x, sim.z = inst.x + 1.0, inst.z
+
+    def test_touch_names_the_object(self):
+        w = generate_world(4)
+        sim = Sim(w)
+        inst = w.instances[0]
+        self._beside(sim, inst)
+        fb = sim.step({"interact": "touch"})
+        self.assertIn(f"You touched the {w.kind(inst.kind).label}.", fb)
+        self.assertNotIn(w.kind(inst.kind).shape, w.kind(inst.kind).label.split()[-1:])  # display name, not internal
+
+    def test_experiment_log_attributes_touch(self):
+        from unknownworlds.agents import ExperimentLog
+        lab = ExperimentLog()
+        zero = {"power": 0.0, "hull": 0.0}
+        for _ in range(5):
+            lab.update({"last_action": {}, "deltas": dict(zero), "feedback": "You moved.",
+                        "instruments": {"nearby": []}})
+        lab.update({"last_action": {"interact": "touch"}, "deltas": {"power": 0.3, "hull": 0.0},
+                    "feedback": "You touched the green flower spike.", "instruments": {"nearby": []}})
+        lab.update({"last_action": {}, "deltas": {"power": 0.0, "hull": -0.02}, "feedback": "You moved.",
+                    "instruments": {"nearby": [["teal coral tree", 2.0]]}})
+        out = lab.render()
+        self.assertIn("green flower spike: touched 1x -> per touch: power +0.300", out)
+        self.assertIn("teal coral tree: stood within 4 m for 1 steps -> per step: hull -0.020", out)
+
+    def test_loop_warning_names_retreat(self):
+        from unknownworlds.agents import OllamaAgent
+        ag = OllamaAgent()
+        for _ in range(10):
+            ag.actions.append({"forward": -1.0, "turn": 0, "interact": "none"})
+        self.assertIn("moved backwards on 10 of your last 10 steps", ag._repeat_warning())
+
+
 if __name__ == "__main__":
     unittest.main()

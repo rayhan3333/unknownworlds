@@ -1,0 +1,17 @@
+{
+  "style": "third-person video game camera following behind the character at shoulder height, back view, smooth tracking shot moving forward with the character, epic sense of scale, dramatic cinematic lighting, god rays, atmospheric haze, vivid saturated alien colors, highly detailed, unreal engine 5 game graphics",
+  "negative": "front view, face, camera facing the character, static camera, still image, text, watermark, logo, subtitles, HUD, blurry, low quality, distorted body, extra limbs, deformed legs, sliding feet, jpeg artifacts, earth city, cars",
+  "astronaut": "a lone astronaut in a white spacesuit with orange stripes and a backpack",
+  "shots": {
+    "01_descent": "{astronaut} walks away from the camera across a plain of glowing violet alien grass beneath upside-down mountains floating in the sky, their peaks pointing down, trailing waterfalls that dissolve into mist, a colossal ringed gas giant filling half of the cyan sky",
+    "02_visor": "over-the-shoulder view of {astronaut} walking to the edge of a cliff of black glass, revealing a canyon kilometers deep where a planet's ring arcs down out of the sky and crashes into the ground like a bridge of glittering ice and rock",
+    "03_walk": "{astronaut} walks away from the camera along a path between thousands of giant hexagonal crystal columns glowing magenta and teal from within, some columns hovering above the ground, two enormous moons eclipsing each other on the horizon",
+    "04_heal": "{astronaut} walks away from the camera into a forest of colossal translucent jellyfish-like plants rooted in the ground, their glowing cyan tendrils swaying and pulsing with light as the astronaut passes, sparkling spores drifting upward",
+    "05_burn": "{astronaut} walks away from the camera across a field of black obsidian spikes and red coral plants glowing like molten metal, rivers of glowing orange lava, geysers of sparks, a blood red sky with violet lightning storms",
+    "06_night": "night, {astronaut} with a glowing helmet lamp walks away from the camera through giant spiral-shaped bioluminescent mushrooms, the sky is a swirling purple and gold nebula with a shattered moon and rivers of shooting stars",
+    "07_drone": "a small white hovering robot drone flies away from the camera over a sea of liquid silver mercury with chrome rock arches rising from it, the camera chases behind it, a huge blue sun and a magenta planet on the horizon",
+    "08_jungle": "{astronaut} walks away from the camera into an immense alien jungle of spiral pastel trees as tall as skyscrapers, giant glowing flying manta-ray creatures gliding between them, waterfalls falling upward into the sky",
+    "09_ice": "{astronaut} walks away from the camera across a frozen teal ocean with gigantic frozen waves taller than mountains, a sky filled with huge green and pink aurora curtains and a planet with rings made of ice",
+    "10_finale": "{astronaut} walks away from the camera to the edge of a floating island above an endless sea of clouds glowing pink and gold at dusk, dozens of other floating islands with alien forests, an enormous ringed planet rising on the horizon, camera rises up slowly to reveal the vast landscape"
+  }
+}

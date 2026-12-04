@@ -140,6 +140,12 @@ class Sim:
         """Horizontal distance to the nearest object that is not being carried."""
         return min((self.dist_to(i) for i in self.w.instances if i.id != self.carried), default=float("inf"))
 
+    def nearby(self, radius: float = 6.0, n: int = 3) -> list:
+        """Objects within `radius` metres in any direction, nearest first: [[name, metres], ...]."""
+        out = sorted((round(max(0.0, self.dist_to(i) - self.w.kind(i.kind).scale * 0.5), 1), self.w.kind(i.kind).label)
+                     for i in self.w.instances if i.id != self.carried)
+        return [[name, d] for d, name in out if d <= radius][:n]
+
     def reach_target(self, exclude_carried: bool = False):
         best, bd = None, REACH
         for inst in self.w.instances:
@@ -181,7 +187,7 @@ class Sim:
         east = dx * math.cos(h0) - dz * math.sin(h0)
         north = -dx * math.sin(h0) - dz * math.cos(h0)
         # rangefinder: nearest object surface within the forward camera cone
-        ahead, bearing = None, None
+        ahead, bearing, ahead_name = None, None, None
         fx, fz = -math.sin(self.heading), -math.cos(self.heading)
         for inst in self.w.instances:
             if inst.id == self.carried:
@@ -193,10 +199,12 @@ class Sim:
                 continue
             d = max(0.0, self.dist_to(inst) - self.w.kind(inst.kind).scale * 0.5)
             if d <= 30 and (ahead is None or d < ahead):
-                ahead, bearing = d, ang
+                ahead, bearing, ahead_name = d, ang, self.w.kind(inst.kind).label
         return {
             "nearest_ahead_m": None if ahead is None else round(ahead, 1),
             "nearest_bearing_deg": None if bearing is None else round(bearing),
+            "nearest_ahead_name": ahead_name,
+            "nearby": self.nearby(),
             "within_reach": self.reach_target(exclude_carried=True) is not None,
             "altitude_m": round(self.alt, 2),
             "heading_deg": round(math.degrees((self.heading - h0) % math.tau), 1),
@@ -248,7 +256,7 @@ class Sim:
                              f"the nearest is {self.nearest_dist():.1f} m away.")
             else:
                 self.touches += 1
-                notes.append("You touched an object.")
+                notes.append(f"You touched the {w.kind(inst.kind).label}.")
                 if inst.id not in self.depleted:
                     for r in w.rules:
                         if r.kind == inst.kind and r.trigger == "touch" and r.effect in b \
@@ -266,11 +274,11 @@ class Sim:
                     notes.append(f"Nothing within reach to grab ({REACH:.0f} m); "
                                  f"the nearest object is {self.nearest_dist():.1f} m away.")
                 elif not w.kind(inst.kind).movable:
-                    notes.append("You grip the object but it will not budge.")
+                    notes.append(f"You grip the {w.kind(inst.kind).label} but it will not budge.")
                 else:
                     self.carried = inst.id
                     self.grabs += 1
-                    notes.append("You lifted the object by telekinesis; it floats beside you.")
+                    notes.append(f"You lifted the {w.kind(inst.kind).label} by telekinesis; it floats beside you.")
         elif it == "drop":
             if self.carried is None:
                 notes.append("You are not carrying anything.")

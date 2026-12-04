@@ -180,6 +180,12 @@ To reach an object: turn until the rangefinder bearing is near 0, then move forw
 until "within reach" says YES, then touch or grab. A touch from further away does nothing and tells you
 nothing about the object.
 
+Objects are named by what they look like (colour and form, e.g. "teal coral tree"); all objects of one name
+behave the same way. An EXPERIMENT LOG, compiled automatically from your own senses, lists every object
+you have touched or stood near and how your senses changed compared with steps when nothing was close.
+Use it: confirm an effect with one more test, then act on it (seek out what helps, keep away from what
+harms). The log only shows correlations; two objects close together can be confused.
+
 Time passes per step, not per metre: every action costs the same, and days pass in relatively few
 steps. When nothing is within reach, travel in strides of 2-3 m; tiny steps (0.1-0.5 m) waste the
 day. Save small moves for the last metre before an object.
@@ -208,6 +214,60 @@ def _fmt_action(a: dict | None) -> str:
     return " ".join(parts) or "hover"
 
 
+class ExperimentLog:
+    """A lab notebook the harness keeps for the agent, filled only from what the agent itself senses:
+    the named object it touched (touch feedback) or stood near (nearby-objects instrument), and how
+    its body senses changed on those steps compared with steps when nothing was close. It does not
+    know the laws; correlations can be wrong (passive drift, two objects near at once), as in a real lab."""
+
+    NEAR = 4.0   # metres: "standing near" an object
+    AWAY = 6.0   # metres: nothing this close counts as a baseline step
+
+    def __init__(self):
+        self.touch: dict = {}   # name -> list of delta dicts
+        self.near: dict = {}    # name -> list of delta dicts
+        self.base: list = []
+
+    def update(self, obs: dict) -> None:
+        if obs.get("last_action") is None:
+            return
+        d = obs["deltas"]
+        m = re.match(r"(?:.*\. )?You touched the (.+?)\.", obs.get("feedback", ""))
+        if m:
+            self.touch.setdefault(m.group(1), []).append(d)
+            return
+        nearby = obs["instruments"].get("nearby") or []
+        if nearby and nearby[0][1] <= self.NEAR:
+            self.near.setdefault(nearby[0][0], []).append(d)
+        elif not nearby:
+            self.base.append(d)
+
+    def _mean(self, rows: list) -> dict:
+        return {k: sum(r[k] for r in rows) / len(rows) for k in rows[0]} if rows else {}
+
+    def render(self, max_objects: int = 8) -> str:
+        if not (self.touch or self.near):
+            return ""
+        base = self._mean(self.base[-40:])
+
+        def eff(rows):
+            mu = self._mean(rows)
+            parts = [f"{k} {v - base.get(k, 0.0):+.3f}" for k, v in mu.items() if abs(v - base.get(k, 0.0)) >= 0.005]
+            return ", ".join(parts) or "no clear change"
+
+        lines = []
+        for name in list(dict.fromkeys(list(self.touch) + list(self.near)))[:max_objects]:
+            bits = []
+            if name in self.touch:
+                bits.append(f"touched {len(self.touch[name])}x -> per touch: {eff(self.touch[name])}")
+            if name in self.near:
+                bits.append(f"stood within {self.NEAR:.0f} m for {len(self.near[name])} steps -> per step: "
+                            f"{eff(self.near[name])}")
+            lines.append(f"- {name}: " + "; ".join(bits))
+        return ("EXPERIMENT LOG (compiled from your own senses, relative to steps with nothing nearby):\n"
+                + "\n".join(lines) + "\n")
+
+
 class OllamaAgent:
     """A local vision-language model driven through the Ollama HTTP API."""
 
@@ -222,6 +282,8 @@ class OllamaAgent:
         self.longlog: deque = deque(maxlen=60)
         self.last_note: dict | None = None
         self.errors = 0
+        self.lab = ExperimentLog()
+        self.actions: deque = deque(maxlen=10)
 
     def _chat(self, messages: list, schema: dict, num_predict: int = 1200) -> dict:
         body = {
@@ -254,10 +316,13 @@ class OllamaAgent:
 
     @staticmethod
     def _instr_line(i: dict) -> str:
+        what = f" ({i['nearest_ahead_name']})" if i.get("nearest_ahead_name") else ""
         rng = ("rangefinder: nothing ahead" if i["nearest_ahead_m"] is None else
-               f"rangefinder: nearest object ahead {i['nearest_ahead_m']:.1f} m at bearing "
+               f"rangefinder: nearest object ahead{what} {i['nearest_ahead_m']:.1f} m at bearing "
                f"{i['nearest_bearing_deg']:+d} deg (+ = left)")
-        rng += f", within reach to touch/grab: {'YES' if i['within_reach'] else 'no'}; "
+        near = i.get("nearby")
+        rng += f", within reach to touch/grab: {'YES' if i['within_reach'] else 'no'}"
+        rng += "; objects around you: " + (", ".join(f"{n} {d:.1f} m" for n, d in near) if near else "none within 6 m") + "; "
         return rng + (f"altitude {i['altitude_m']:.1f} m, heading {i['heading_deg']:.0f} deg, "
                 f"camera tilt {i['camera_tilt_deg']:.0f} deg, position east {i['position_m'][0]:+.1f} m "
                 f"north {i['position_m'][1]:+.1f} m, carrying: {'yes' if i['carrying'] else 'no'}")
@@ -278,11 +343,33 @@ class OllamaAgent:
         return ("BODY ALERTS: " + "; ".join(out) + "\n") if out else ""
 
     def _repeat_warning(self) -> str:
-        # small models fall into loops (e.g. the same turn+move every step, which just circles)
-        acts = [line.split(" -> ")[0].split(" ", 1)[-1] for line in list(self.recent)[-4:]]
-        if len(acts) == 4 and len(set(acts)) == 1:
-            return "Note: you have repeated exactly the same action 4 times; consider doing something different.\n"
-        return ""
+        """Small models fall into loops: the same action every step, circling, or (after a scare)
+        retreating backwards forever. Say plainly what the recent pattern has been."""
+        acts = list(self.actions)
+        n = len(acts)
+        if n < 4:
+            return ""
+
+        def mag(a, k):
+            return abs(a.get(k) or 0.0)
+
+        back = sum(1 for a in acts if (a.get("forward") or 0.0) < -0.05)
+        spin = sum(1 for a in acts if mag(a, "turn") >= 10 and mag(a, "forward") < 0.6)
+        still = sum(1 for a in acts if all(mag(a, k) <= 0.05 for k in ("forward", "right", "up", "turn"))
+                    and (a.get("interact") or "none") == "none")
+        msg = []
+        if n >= 6 and back >= n - 2:
+            msg.append(f"you have moved backwards on {back} of your last {n} steps")
+        if n >= 6 and spin >= n - 2:
+            msg.append(f"you have mostly turned on the spot for {spin} of your last {n} steps")
+        if n >= 6 and still >= n - 2:
+            msg.append(f"you have done nothing for {still} of your last {n} steps")
+        if not msg and len({_fmt_action(a) for a in acts[-4:]}) == 1:
+            msg.append("you have repeated exactly the same action 4 times")
+        if not msg:
+            return ""
+        return ("LOOP WARNING: " + "; ".join(msg) + ". This is not exploring. Pick a new destination you can "
+                "see (an object you have not tested yet, or open ground) and walk FORWARD toward it.\n")
 
     def act(self, obs: dict) -> dict:
         if obs.get("last_action") is not None:
@@ -290,12 +377,15 @@ class OllamaAgent:
                     + " ".join(f"{k} {d:+.3f}" for k, d in obs["deltas"].items()))
             self.recent.append(line)
             self.longlog.append(line)
+            self.actions.append(obs["last_action"])
+        self.lab.update(obs)
         text = (
             f"Step {obs['step']}. Last action: {_fmt_action(obs.get('last_action'))} -> {obs['feedback']}\n"
             f"Body senses (change last step): {self._senses_line(obs)}\n"
             f"{self._alerts(obs)}"
             f"Instruments: {self._instr_line(obs['instruments'])}\n"
             "Recent history (oldest first):\n" + ("\n".join(self.recent) or "(none)") + "\n"
+            f"{self.lab.render()}"
             f"{self._repeat_warning()}Your notebook:\n{self.notebook or '(empty)'}\n"
             "Choose your next action."
         )
@@ -335,6 +425,7 @@ class OllamaAgent:
             "Your episode is over. Using what you learned, answer each question about this world.\n"
             "'up'/'down' mean the reading rises/falls; 'none' means no effect.\n\n"
             f"Your notebook:\n{self.notebook or '(empty)'}\n\n"
+            f"{self.lab.render(max_objects=20)}\n"
             "Your last steps:\n" + "\n".join(self.longlog) + "\n\nQuestions:\n" + qtext +
             "\n\nReply with JSON mapping every question id to one of its options."
         )

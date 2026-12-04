@@ -22,6 +22,9 @@ SHAPES = ("totem", "vent", "pod", "obelisk", "coral", "arch", "urchin")
 # names used before the themed models; old saved worlds are mapped on load
 OLD_SHAPES = dict(zip(("cube", "pyramid", "ball", "pillar", "wedge", "ring", "spike"), SHAPES))
 # unscaled object heights (must match godot/main.gd)
+# what each shape looks like on screen (the renderer draws them as alien flora); used in object names
+SHAPE_DISPLAY = {"totem": "flower spike", "vent": "leaf rosette", "pod": "mushroom cluster", "obelisk": "crystal",
+                 "coral": "coral tree", "arch": "blossom tree", "urchin": "flowering bush"}
 SHAPE_HEIGHT = {"totem": 1.8, "vent": 1.1, "pod": 1.6, "obelisk": 2.1, "coral": 1.8, "arch": 1.6, "urchin": 1.15}
 ROLES = ("energy", "repair", "thermal", "contam_hazard", "touch_hazard", "physics")
 SAFE_HEAT = (0.25, 0.75)
@@ -76,7 +79,7 @@ class Kind:
 
     @property
     def label(self) -> str:
-        return f"{self.color_name} {self.shape}"
+        return f"{self.color_name} {SHAPE_DISPLAY.get(self.shape, self.shape)}"
 
     @property
     def height(self) -> float:

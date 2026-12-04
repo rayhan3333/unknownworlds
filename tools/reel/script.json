@@ -1,0 +1,22 @@
+{
+  "reel_a": {
+    "title": "Dropped in blind (about 28 s)",
+    "lines": [
+      "What happens when you drop an AI somewhere it has never been?",
+      "No map. No manual. Just alien worlds, with hidden laws.",
+      "Some plants heal you. Some burn you. Some only wake up at night.",
+      "The agent has to explore, experiment, and figure it out, before its body fails.",
+      "This is Unknown Worlds. A testbed for how AI learns in the unknown.",
+      "Every planet is new. Can your agent survive?"
+    ]
+  },
+  "reel_b": {
+    "title": "Can it survive? (about 16 s)",
+    "lines": [
+      "Drop an AI on a planet it has never seen.",
+      "Glowing plants that heal, or hurt. Nobody tells it which.",
+      "It has to experiment to survive.",
+      "Unknown Worlds. Testing how AI agents learn in the unknown."
+    ]
+  }
+}
