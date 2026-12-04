@@ -6,6 +6,9 @@
 cinematic camera (chase, orbit, crane and first-person shots; the inset is what the agent sees). It touches
 a green totem, then lingers by a contaminating teal coral until its hull fails.
 
+Promo reel (26 s, vertical): [docs/reels/unknown_worlds_reel.mp4](docs/reels/unknown_worlds_reel.mp4). Clips generated with
+Wan 2.2 TI2V-5B, voice by Kokoro-82M, cut with `tools/reel/` (illustrative footage, not simulator renders).
+
 A small jetpack explorer is dropped onto a procedurally generated alien planet. It sees through a camera
 and feels its body (power, temperature, hull, contamination). It has to discover the planet's **hidden laws**:
 what recharges it, what corrodes it, what bends its movement, what only works at night. It has to work

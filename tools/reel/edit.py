@@ -4,7 +4,7 @@ python edit.py <reel> <clips_dir> <voice_wav> <out.mp4>
 The voice .json next to the .wav gives each line's timing; EDL below maps lines to clips.
 Output: 1080x1920, 30 fps, H.264 + AAC, ready for Reels / TikTok / Shorts.
 """
-import json, math, subprocess, sys
+import json, math, re, subprocess, sys
 from pathlib import Path
 import imageio.v3 as iio
 import imageio_ffmpeg
@@ -37,6 +37,29 @@ def fit(frame):
     im = im.resize((round(im.width * s), round(im.height * s)), Image.LANCZOS)
     l, t = (im.width - W) // 2, (im.height - H) // 2
     return im.crop((l, t, l + W, t + H))
+
+
+XFADE = 0.3
+# soft darkening toward the bottom so captions stay readable (a gradient, no visible edge)
+_a = np.clip((np.arange(H) / H - 0.5) / 0.5, 0, 1) ** 1.5 * 110
+SHADE = Image.fromarray(np.dstack([np.zeros((H, W, 3), np.uint8),
+                                   np.repeat(_a.astype(np.uint8)[:, None], W, 1)]), "RGBA")
+
+
+def shot_frame(seg, t, clips):
+    """Frame of a shot at reel time t: played from its start, slowed down (with frame blending, so
+    slow motion stays smooth) when its slot is longer than the clip, plus a slow push-in."""
+    t0, t1, name = seg
+    frames = clips[name]
+    span = t1 - t0
+    rate = min(1.0, (len(frames) / 24) / span)
+    pos = min(len(frames) - 1.001, max(0.0, (t - t0) * rate * 24))
+    k, f = int(pos), pos - int(pos)
+    fr = frames[k].astype(np.float32) * (1 - f) + frames[min(k + 1, len(frames) - 1)].astype(np.float32) * f
+    im = fit(fr.astype(np.uint8)).convert("RGBA")
+    z = 1.0 + 0.06 * min(1.0, max(0.0, (t - t0) / span))
+    zw, zh = int(W / z), int(H / z)
+    return im.crop(((W - zw) // 2, (H - zh) // 2, (W - zw) // 2 + zw, (H - zh) // 2 + zh)).resize((W, H), Image.LANCZOS)
 
 
 def chunks(line):
@@ -103,7 +126,7 @@ def score(dur, cuts, title_t):
         m = t >= c
         tt = t[m] - c
         f = 90 * np.exp(-tt * 6) + 38
-        amp = (1.0 if big else 0.45) * np.exp(-tt * (2.2 if big else 5.0))
+        amp = (1.0 if big else 0.22) * np.exp(-tt * (2.2 if big else 5.0))
         hits[m] += amp * np.sin(2 * np.pi * np.cumsum(f) / SR)
     mix = pad * 0.10 + pulse + riser + hits * 0.6
     fade = np.clip((dur - t) / 1.5, 0, 1)
@@ -120,9 +143,21 @@ def main():
     for i, names in enumerate(EDL[reel]):
         t0 = 0.0 if i == 0 else cues[i]["start"] - 0.15
         t1 = (cues[i + 1]["start"] - 0.15) if i + 1 < len(cues) else total
-        step = (t1 - t0) / len(names)
+        # cut where the speech does: split the line into as many sentence groups as it has shots,
+        # timed by text length (speech runs at a roughly constant rate)
+        sents = [x for x in re.split(r"(?<=[.?!,])\s+", cues[i]["text"]) if x]
+        k_n = len(names)
+        groups = [" ".join(sents[g * len(sents) // k_n:(g + 1) * len(sents) // k_n]) for g in range(k_n)] \
+            if len(sents) >= k_n else [cues[i]["text"]] * k_n
+        total_chars = sum(len(g) for g in groups)
+        speech0, speech1 = cues[i]["start"], cues[i]["end"]
+        bounds, acc = [t0], 0
+        for g in groups[:-1]:
+            acc += len(g)
+            bounds.append(speech0 + (speech1 - speech0) * acc / total_chars - 0.1)
+        bounds.append(t1)
         for k, n in enumerate(names):
-            timeline.append((t0 + k * step, t0 + (k + 1) * step, n))
+            timeline.append((bounds[k], bounds[k + 1], n))
     clips = {n: load_clip(clips_dir / f"{n}.mp4") for _, _, n in timeline}
     # captions: chunk times proportional to their length within each line
     caps = []
@@ -151,27 +186,15 @@ def main():
     n_frames = int(total * FPS)
     for fi in range(n_frames):
         t = fi / FPS
-        seg = next((s for s in timeline if s[0] <= t < s[1]), timeline[-1])
-        frames = clips[seg[2]]
-        # play each clip from its start; if the slot is longer than the clip, slow it down to fit
-        span = seg[1] - seg[0]
-        clip_len = len(frames) / 24
-        rate = min(1.0, clip_len / span)
-        k = min(len(frames) - 1, int((t - seg[0]) * rate * 24))
-        im = fit(frames[k]).convert("RGBA")
-        # slow push-in so every shot keeps moving
-        z = 1.0 + 0.06 * (t - seg[0]) / span
-        if z > 1.001:
-            zw, zh = int(W / z), int(H / z)
-            im = im.crop(((W - zw) // 2, (H - zh) // 2, (W - zw) // 2 + zw, (H - zh) // 2 + zh)).resize((W, H), Image.LANCZOS)
-        # flash on cuts
-        since = t - seg[0]
-        if since < 0.08 and seg is not timeline[0]:
-            im = Image.blend(im, Image.new("RGBA", (W, H), (255, 255, 255, 255)), 0.35 * (1 - since / 0.08))
+        si = next((i for i, s in enumerate(timeline) if s[0] <= t < s[1]), len(timeline) - 1)
+        im = shot_frame(timeline[si], t, clips)
+        # smooth 0.3 s crossfade from the previous shot (which keeps playing underneath)
+        since = t - timeline[si][0]
+        if si > 0 and since < XFADE:
+            prev = shot_frame(timeline[si - 1], t, clips)
+            im = Image.blend(prev, im, since / XFADE)
         # vignette-ish darkening behind captions
-        shade = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ImageDraw.Draw(shade).rectangle((0, int(H * 0.6), W, H), fill=(0, 0, 0, 60))
-        im.alpha_composite(shade)
+        im.alpha_composite(SHADE)
         if tc["start"] - 0.1 <= t < tc["end"] + 0.5:
             a = min(1.0, (t - tc["start"] + 0.1) / 0.25)
             s = 1.0 + 0.25 * max(0.0, 1 - a)
