@@ -70,9 +70,17 @@ class TestAgentAids(unittest.TestCase):
                     "feedback": "You touched the green flower spike.", "instruments": {"nearby": []}})
         lab.update({"last_action": {}, "deltas": {"power": 0.0, "hull": -0.02}, "feedback": "You moved.",
                     "instruments": {"nearby": [["teal coral tree", 2.0]]}})
+        # a touch beside the coral: the coral's ongoing hull loss must not be blamed on the bush
+        lab.update({"last_action": {"interact": "touch"}, "deltas": {"power": 0.0, "hull": -0.02},
+                    "feedback": "You touched the blue flowering bush.",
+                    "instruments": {"nearby": [["blue flowering bush", 1.0], ["teal coral tree", 2.0]]}})
+        lab.update({"last_action": {}, "deltas": {"power": 0.0, "hull": -0.02}, "feedback": "You moved.",
+                    "instruments": {"nearby": [["blue flowering bush", 1.0], ["teal coral tree", 2.0]]}})
         out = lab.render()
         self.assertIn("green flower spike: touched 1x -> per touch: power +0.300", out)
-        self.assertIn("teal coral tree: stood within 4 m for 1 steps -> per step: hull -0.020", out)
+        self.assertIn("teal coral tree: alone within 4 m of it for 1 steps -> per step: hull -0.020", out)
+        self.assertIn("blue flowering bush: touched 1x -> per touch: no clear change", out)
+        self.assertIn("1 more steps near it with other objects", out)
 
     def test_loop_warning_names_retreat(self):
         from unknownworlds.agents import OllamaAgent

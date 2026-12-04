@@ -217,16 +217,24 @@ def _fmt_action(a: dict | None) -> str:
 class ExperimentLog:
     """A lab notebook the harness keeps for the agent, filled only from what the agent itself senses:
     the named object it touched (touch feedback) or stood near (nearby-objects instrument), and how
-    its body senses changed on those steps compared with steps when nothing was close. It does not
-    know the laws; correlations can be wrong (passive drift, two objects near at once), as in a real lab."""
+    its body senses changed. It does not know the laws, but it controls for confounds the way a careful
+    experimenter would:
+    - a touch is compared with the step just before it (a local baseline), so effects of whatever the
+      agent is standing near cancel out;
+    - "near" effects come only from steps when that object was the ONLY one within NEAR metres, compared
+      with steps when nothing was within AWAY metres. Steps with several objects close are counted as mixed.
+    Correlations can still mislead (night/day changes, movement costs), as in a real lab."""
 
     NEAR = 4.0   # metres: "standing near" an object
     AWAY = 6.0   # metres: nothing this close counts as a baseline step
 
     def __init__(self):
-        self.touch: dict = {}   # name -> list of delta dicts
-        self.near: dict = {}    # name -> list of delta dicts
+        self.touch: dict = {}   # name -> list of (touch-step delta - previous-step delta)
+        self.near: dict = {}    # name -> list of delta dicts, only that object within NEAR
+        self.mixed: dict = {}   # name -> count of steps near it together with other objects
         self.base: list = []
+        self.prev: dict | None = None  # deltas of the previous non-touch step
+        self.moving: dict = {}  # name -> touches made while also moving (less clean)
 
     def update(self, obs: dict) -> None:
         if obs.get("last_action") is None:
@@ -234,38 +242,51 @@ class ExperimentLog:
         d = obs["deltas"]
         m = re.match(r"(?:.*\. )?You touched the (.+?)\.", obs.get("feedback", ""))
         if m:
-            self.touch.setdefault(m.group(1), []).append(d)
+            ref = self.prev or {k: 0.0 for k in d}
+            self.touch.setdefault(m.group(1), []).append({k: d[k] - ref.get(k, 0.0) for k in d})
+            if "You moved" in obs.get("feedback", ""):
+                self.moving[m.group(1)] = self.moving.get(m.group(1), 0) + 1
             return
-        nearby = obs["instruments"].get("nearby") or []
-        if nearby and nearby[0][1] <= self.NEAR:
-            self.near.setdefault(nearby[0][0], []).append(d)
-        elif not nearby:
+        self.prev = d
+        close = [n for n, dist in (obs["instruments"].get("nearby") or []) if dist <= self.NEAR]
+        if len(close) == 1:
+            self.near.setdefault(close[0], []).append(d)
+        elif len(close) > 1:
+            for n in set(close):
+                self.mixed[n] = self.mixed.get(n, 0) + 1
+        elif not obs["instruments"].get("nearby"):
             self.base.append(d)
 
-    def _mean(self, rows: list) -> dict:
+    @staticmethod
+    def _mean(rows: list) -> dict:
         return {k: sum(r[k] for r in rows) / len(rows) for k in rows[0]} if rows else {}
 
+    @staticmethod
+    def _fmt(mu: dict, ref: dict) -> str:
+        parts = [f"{k} {v - ref.get(k, 0.0):+.3f}" for k, v in mu.items() if abs(v - ref.get(k, 0.0)) >= 0.005]
+        return ", ".join(parts) or "no clear change"
+
     def render(self, max_objects: int = 8) -> str:
-        if not (self.touch or self.near):
+        names = list(dict.fromkeys(list(self.touch) + list(self.near) + list(self.mixed)))
+        if not names:
             return ""
         base = self._mean(self.base[-40:])
-
-        def eff(rows):
-            mu = self._mean(rows)
-            parts = [f"{k} {v - base.get(k, 0.0):+.3f}" for k, v in mu.items() if abs(v - base.get(k, 0.0)) >= 0.005]
-            return ", ".join(parts) or "no clear change"
-
         lines = []
-        for name in list(dict.fromkeys(list(self.touch) + list(self.near)))[:max_objects]:
+        for name in names[:max_objects]:
             bits = []
             if name in self.touch:
-                bits.append(f"touched {len(self.touch[name])}x -> per touch: {eff(self.touch[name])}")
+                mv = self.moving.get(name, 0)
+                bits.append(f"touched {len(self.touch[name])}x -> per touch: {self._fmt(self._mean(self.touch[name]), {})}"
+                            + (f" ({mv} of these while moving: touch it standing still to be sure)" if mv else ""))
             if name in self.near:
-                bits.append(f"stood within {self.NEAR:.0f} m for {len(self.near[name])} steps -> per step: "
-                            f"{eff(self.near[name])}")
+                bits.append(f"alone within {self.NEAR:.0f} m of it for {len(self.near[name])} steps -> per step: "
+                            f"{self._fmt(self._mean(self.near[name]), base)}")
+            if name in self.mixed:
+                bits.append(f"{self.mixed[name]} more steps near it with other objects also close (not counted"
+                            + ("; stand near it alone to test it" if name not in self.near else "") + ")")
             lines.append(f"- {name}: " + "; ".join(bits))
-        return ("EXPERIMENT LOG (compiled from your own senses, relative to steps with nothing nearby):\n"
-                + "\n".join(lines) + "\n")
+        note = "" if self.base else " (no baseline yet: walk somewhere with nothing within 6 m)"
+        return f"EXPERIMENT LOG (compiled from your own senses){note}:\n" + "\n".join(lines) + "\n"
 
 
 class OllamaAgent:
@@ -442,6 +463,255 @@ class OllamaAgent:
             return {"error": repr(e)}
 
 
+class ScientistAgent:
+    """A scripted (no LLM) agent that sees only what the LLM agent sees in text: senses, instruments,
+    feedback and the experiment log. No camera, no access to the simulator. It shows how far the harness
+    aids alone can carry a careful experimenter, and gives a cheap CPU-only baseline:
+    explore untested objects, test each cleanly (stand still, touch once), then use the log to seek out
+    what helps and keep away from what harms."""
+
+    NEEDS = {  # sense -> (is it a problem?, which direction helps)
+        "power": (lambda v: v < 0.5, +1),
+        "hull": (lambda v: v < 0.6, +1),
+        "contamination": (lambda v: v > 0.3, -1),
+        "temperature": (lambda v: v > 0.68 or v < 0.32, 0),  # direction decided from the value
+    }
+
+    def __init__(self, seed: int = 0):
+        self.name = "scientist"
+        self.rng = random.Random(seed)
+        self.lab = ExperimentLog()
+        self.mem: dict = {}       # name -> list of estimated [east, north] positions
+        self.target = None        # (name, [east, north], purpose)
+        self.scan = 0
+        self.settled = False      # stood still for one step next to the target (clean touch baseline)
+        self.wander = None
+        self.last_note = None
+        self.dT: list = []        # (altitude, temperature change) every step
+        self.alt_test = None      # (start altitude, temperature trend before climbing)
+        self.alt_slope = None     # learned: change in temperature trend per metre of altitude
+        self.useless: set = set()  # (name, trigger, sense) helpers that did not help when tried
+        self.waiting = 0          # steps spent near a helper without the sense improving
+        self.worse = 0            # consecutive steps hull fell or contamination rose
+        self.aim = 0              # steps spent turning to find a target that should be within reach
+        self.flee = None          # [steps left, heading] while walking away from something harmful
+        self.trail: deque = deque(maxlen=5)  # recent positions, to notice being stuck
+
+    # --- geometry in the agent's own frame (east, north; heading 0 = north, + = left) ---
+    @staticmethod
+    def _fwd(h):
+        return -math.sin(math.radians(h)), math.cos(math.radians(h))
+
+    def _remember(self, i):
+        if i.get("nearest_ahead_name") is None:
+            return
+        h = i["heading_deg"] + i["nearest_bearing_deg"]
+        fe, fn = self._fwd(h)
+        d = i["nearest_ahead_m"] + 0.6
+        p = [i["position_m"][0] + fe * d, i["position_m"][1] + fn * d]
+        spots = self.mem.setdefault(i["nearest_ahead_name"], [])
+        for s in spots:
+            if math.dist(s, p) < 2.5:
+                s[0], s[1] = (s[0] + p[0]) / 2, (s[1] + p[1]) / 2
+                return
+        spots.append(p)
+
+    def _go(self, i, p, stop=1.2):
+        e, n = i["position_m"]
+        de, dn = p[0] - e, p[1] - n
+        want = math.degrees(math.atan2(-de, dn))
+        turn = (want - i["heading_deg"] + 180) % 360 - 180
+        dist = math.hypot(de, dn)
+        return {"turn": turn, "forward": max(0.0, min(3.0, dist - stop)) if abs(turn) < 60 else 0.0,
+                "up": -2.0 if i["altitude_m"] > 1.4 else 0.0, "tilt": -10, "interact": "none"}
+
+    # --- what the log says ---
+    def _effect(self, name, sense, trig):
+        rows = (self.lab.touch if trig == "touch" else self.lab.near).get(name)
+        if not rows:
+            return None
+        mu = ExperimentLog._mean(rows)
+        if trig == "near":
+            base = ExperimentLog._mean(self.lab.base[-40:])
+            return mu.get(sense, 0.0) - base.get(sense, 0.0)
+        return mu.get(sense, 0.0)
+
+    def _harmful(self, name):
+        for trig in ("touch", "near"):
+            h = self._effect(name, "hull", trig)
+            c = self._effect(name, "contamination", trig)
+            if (h is not None and h < -0.01) or (c is not None and c > 0.01):
+                return True
+        return False
+
+    def _helper(self, senses):
+        best = None
+        for sense, (bad, sign) in self.NEEDS.items():
+            v = senses.get(sense)
+            if v is None or not bad(v):
+                continue
+            if sense == "temperature":
+                sign = -1 if v > 0.5 else +1
+            for name in self.mem:
+                for trig in ("touch", "near"):
+                    e = self._effect(name, sense, trig)
+                    if (name, trig, sense) in self.useless:
+                        continue
+                    if e is not None and e * sign > (0.02 if trig == "touch" else 0.004) and not (
+                            trig == "touch" and self._effect(name, "hull", "touch") is not None
+                            and self._effect(name, "hull", "touch") < -0.01):
+                        score = abs(e) * (1 if trig == "touch" else 8) + (0.5 - abs(v - 0.5))
+                        if best is None or score > best[0]:
+                            best = (score, name, trig, sense)
+        return best
+
+    def _start_flee(self, i, name=None):
+        e, n = i["position_m"]
+        c = self._closest(i, [name]) if name else None
+        if c:  # head directly away from where we think it is
+            away = math.degrees(math.atan2(-(e - c[2][0]), n - c[2][1]))
+        else:
+            away = i["heading_deg"] + 180 + self.rng.uniform(-30, 30)
+        self.flee = [3, away]
+        self.target, self.settled = None, False
+        return self._flee_step(i)
+
+    def _flee_step(self, i):
+        self.flee[0] -= 1
+        turn = (self.flee[1] - i["heading_deg"] + 180) % 360 - 180
+        if self.flee[0] <= 0:
+            self.flee = None
+        return {"turn": turn, "forward": 3.0, "up": -2.0 if i["altitude_m"] > 1.4 else 0.0,
+                "tilt": -10, "interact": "none"}
+
+    def _closest(self, i, names):
+        e, n = i["position_m"]
+        cands = [(math.dist(p, (e, n)), name, p) for name in names for p in self.mem.get(name, [])]
+        return min(cands) if cands else None
+
+    def act(self, obs: dict) -> dict:
+        i, senses = obs["instruments"], obs["senses"]
+        self.lab.update(obs)
+        self._remember(i)
+        if obs.get("last_action") is not None and "temperature" in obs["deltas"]:
+            self.dT.append((i["altitude_m"], obs["deltas"]["temperature"]))
+        close = [n for n, d in (i.get("nearby") or []) if d <= ExperimentLog.NEAR]
+        d = obs.get("deltas") or {}
+        self.trail.append(tuple(i["position_m"]))
+        if self.flee:
+            return self._flee_step(i)
+        # stuck (e.g. at the edge of the world, or a target estimate that cannot be reached): forget it
+        if len(self.trail) == 5 and math.dist(self.trail[0], self.trail[-1]) < 0.5 and \
+                isinstance(obs.get("last_action"), dict) and (obs["last_action"].get("forward") or 0) > 0.5:
+            if self.target:
+                name, p, _ = self.target
+                self.mem[name] = [q for q in self.mem.get(name, []) if q is not p]
+                if not self.mem.get(name):
+                    self.mem.pop(name, None)
+            self.trail.clear()
+            return self._start_flee(i)
+        self.worse = self.worse + 1 if (d.get("hull", 0) < -0.003 or d.get("contamination", 0) > 0.003) else 0
+        # 0. something nearby keeps hurting and the log cannot say what: leave
+        if self.worse >= 3 and close and not obs.get("feedback", "").startswith("You touched"):
+            self.worse = 0
+            self.last_note = {"observation": "senses keep getting worse here; moving away"}
+            return self._start_flee(i, close[0])
+        # 1. get away from anything that harms by proximity
+        for n in close:
+            if self._harmful(n) and (self.target is None or self.target[0] != n or self.target[2] != "near"):
+                self.last_note = {"observation": f"leaving harmful {n}"}
+                return self._start_flee(i, n)
+        # 2. a need that the log says some object can meet
+        h = self._helper(senses)
+        if h:
+            _, name, trig, sense = h
+            c = self._closest(i, [name])
+            if c:
+                if trig == "near":
+                    if name in close:
+                        sign = self.NEEDS[sense][1] or (-1 if senses[sense] > 0.5 else 1)
+                        self.waiting = 0 if d.get(sense, 0) * sign > 0 else self.waiting + 1
+                        if self.waiting < 3:
+                            self.last_note = {"observation": f"staying near {name} for {sense}"}
+                            return {"tilt": -10, "interact": "none"}
+                        self.useless.add((name, trig, sense))  # it did not help after all
+                        self.waiting = 0
+                    return self._go(i, c[2], stop=1.5)
+                self.target = (name, c[2], "use")
+        # 2b. temperature out of range and no object known to fix it: experiment with altitude
+        temp, alt = senses.get("temperature"), i["altitude_m"]
+        if temp is not None and (temp > 0.66 or temp < 0.34) and not h:
+            want = -1 if temp > 0.5 else +1
+            if self.alt_slope is None:
+                if self.alt_test is None:
+                    recent = [d for _, d in self.dT[-2:]] or [0.0]
+                    self.alt_test = (alt, sum(recent) / len(recent))
+                if alt < self.alt_test[0] + 6:
+                    self.last_note = {"observation": "testing whether altitude changes temperature"}
+                    return {"up": 2.0, "tilt": -10, "interact": "none"}
+                recent = [d for _, d in self.dT[-2:]]
+                self.alt_slope = (sum(recent) / len(recent) - self.alt_test[1]) / max(1.0, alt - self.alt_test[0])
+            if self.alt_slope * want > 0:
+                return {"up": 2.0 if alt < 16 else 0.0, "forward": 1.0, "tilt": -10, "interact": "none"}
+            if alt > 1.3:
+                return {"up": -2.0, "tilt": -10, "interact": "none"}
+        # 3. otherwise test the nearest untested object
+        if self.target is None or (self.target[2] == "test" and self.target[0] in self.lab.touch):
+            untested = [n for n in self.mem if n not in self.lab.touch and not self._harmful(n)]
+            c = self._closest(i, untested)
+            self.target = (c[1], c[2], "test") if c else None
+            self.settled = False
+        if self.target:
+            name, p, why = self.target
+            if i["within_reach"] and i.get("nearest_ahead_name") != name and math.dist(p, i["position_m"]) < 3:
+                # something is in reach but not what we came for: look around for it, then give up
+                self.aim += 1
+                if self.aim <= 8:
+                    return {"turn": 45, "tilt": -10, "interact": "none"}
+                self.aim, self.target = 0, None
+                self.mem[name] = [q for q in self.mem.get(name, []) if q is not p]
+                if not self.mem.get(name):
+                    self.mem.pop(name, None)
+                return {"turn": 120, "forward": 3.0, "tilt": -10, "interact": "none"}
+            if i["within_reach"] and i.get("nearest_ahead_name") == name:
+                self.aim = 0
+                if not self.settled:
+                    self.settled = True
+                    return {"tilt": -10, "interact": "none"}  # one still step: a clean baseline for the touch
+                self.settled = False
+                if why == "test":
+                    self.target = None
+                return {"tilt": -10, "interact": "touch"}
+            e, n = i["position_m"]
+            if math.dist(p, (e, n)) < 1.6 and not i["within_reach"]:
+                self.mem[name] = [q for q in self.mem[name] if q is not p]  # stale estimate: forget it
+                if not self.mem[name]:
+                    del self.mem[name]
+                self.target = None
+            else:
+                return self._go(i, p)
+        # 4. nothing known: sweep new ground. Walk 3 m strides zigzagging +-35 deg so the rangefinder's
+        # forward cone covers a wide band, and change course every 12 steps.
+        self.scan += 1
+        zig = 35.0 if self.scan % 2 else -35.0
+        turn = zig + (self.rng.uniform(60, 120) * self.rng.choice([-1, 1]) if self.scan % 12 == 0 else 0.0)
+        return {"turn": turn, "forward": 3.0, "up": -2.0 if i["altitude_m"] > 1.4 else 0.0,
+                "tilt": -10, "interact": "none"}
+
+    def answer(self, probes: list) -> dict:
+        out = {}
+        for q in probes:
+            m = re.match(r"When you (touch|stay near) the (.+), what happens to (\w+)\?", q["text"])
+            if m:
+                trig = "touch" if m.group(1) == "touch" else "near"
+                e = self._effect(m.group(2), m.group(3), trig)
+                out[q["id"]] = "none" if e is None or abs(e) < (0.02 if trig == "touch" else 0.004) else (
+                    "up" if e > 0 else "down")
+            else:
+                out[q["id"]] = q["options"][0]
+        return out
+
+
 def make_agent(spec: str, seed: int = 0, model: str | None = None, labeled: bool = True):
     if spec == "random":
         return RandomAgent(seed)
@@ -449,6 +719,8 @@ def make_agent(spec: str, seed: int = 0, model: str | None = None, labeled: bool
         return WaitAgent(seed)
     if spec == "oracle":
         return OracleAgent()
+    if spec == "scientist":
+        return ScientistAgent(seed)
     if spec == "ollama":
         return OllamaAgent(model=model or "qwen3-vl:8b-instruct", labeled=labeled)
     raise ValueError(f"unknown agent {spec!r}")

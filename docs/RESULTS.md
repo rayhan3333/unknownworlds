@@ -103,3 +103,41 @@ the newest instruction.
 recoloured in their kind colour, instead of procedural shapes. They are also about 35% taller, so they stand out of
 the grass. Height feeds the simulator (carry offset, rangefinder centre), so validation shifted: 19/20 meadow seeds
 now validate (invalid: 1). Runs above predate this change.
+
+## Agent aids and a scripted scientist, 2026-12-04
+
+Three harness changes, all built from what the agent itself perceives:
+
+- **Named objects.** Objects are named by what is drawn, e.g. "teal coral tree". The name appears in touch
+  and grab feedback, on the rangefinder, and in a new list of objects within 6 m. This fixed a quiz bug: the
+  quiz used internal shape names ("red arch") after the restyle drew arches as blossom trees. Replaying the
+  seed 2 Qwen run showed it misattributed its touches: it wrote "touched green pyramid" but had touched a
+  blue flowering bush.
+- **Experiment log.** For each named object the log shows the sense changes per touch and per step spent
+  near it, with two confound controls:
+  - Touches are measured against the step just before.
+  - Proximity effects come only from steps when that object was the only one within 4 m, compared with
+    steps when nothing was within 6 m.
+  - Touches made while moving, and steps with several objects close, are flagged with what to do instead.
+  - Replaying seed 3 through the log: by step 6 it shows "red blossom tree: touched 2x, hull -0.096 per
+    touch". Qwen kept touching it until it died at step 15.
+- **Specific loop warnings.** The warning names the pattern, e.g. "moved backwards on 9 of your last
+  10 steps", instead of "same action 4 times".
+
+**Scripted scientist** (`--agent scientist`, no LLM, no camera). It reads the same text the LLM gets:
+senses, instruments, feedback and the experiment log. It explores in zigzag sweeps and tests each object
+cleanly (stand still, touch once). It then uses the log to seek out helpers and flee harm. When
+temperature is out of range and no object helps, it runs an altitude experiment.
+
+CPU-only benchmark, 20 seeds, 400 steps:
+
+| Agent | Median survival | Survived 400 | Probe bal. acc. |
+|---|---|---|---|
+| random | 228 | 1/20 | 0.42 |
+| wait | 342 | 0/20 | 0.33 |
+| **scientist** | **320** | **6/20** | **0.47** |
+| oracle (knows the laws) | 400 | 20/20 | 1.00 |
+
+The aids alone carry enough to survive whole episodes on 6 worlds without any vision. The remaining gap is
+mostly power: chargers are found late, or depend on conditions (night only, landed) that a single touch
+test misses. The Qwen agent has not been rerun with these aids yet; that needs the GPU.

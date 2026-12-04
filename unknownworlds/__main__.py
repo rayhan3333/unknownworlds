@@ -46,7 +46,7 @@ def main(argv=None) -> None:
     r = sub.add_parser("run", help="run an agent in a world")
     r.add_argument("--seed", type=int, required=True)
     r.add_argument("--base", default="none", help=BASE_HELP)
-    r.add_argument("--agent", default="random", help="random | wait | oracle | ollama")
+    r.add_argument("--agent", default="random", help="random | wait | scientist | oracle | ollama")
     r.add_argument("--model", default=None, help="Ollama model (default qwen3-vl:8b-instruct)")
     r.add_argument("--steps", type=int, default=300)
     r.add_argument("--render", action="store_true", help="render camera frames with Godot")
