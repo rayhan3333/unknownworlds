@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unknown Worlds: can your agent survive a planet it has never seen?</title>
+<meta name="description" content="An embodied-AI testbed: procedurally generated alien planets with hidden, seeded laws. Agents must explore, experiment and work out what heals, what burns and what only wakes at night, before their body fails.">
+<meta property="og:title" content="Unknown Worlds">
+<meta property="og:description" content="Drop an AI on a planet it has never seen. Can it work out the hidden laws before its body fails?">
+<meta property="og:image" content="assets/world_meadow.jpg">
+<meta name="theme-color" content="#07051a">
+<link rel="icon" href="assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#07051a; --ink:#ece9ff; --muted:#a9a3cf; --dim:#7a73a8;
+  --violet:#8b5cf6; --magenta:#e64bd6; --cyan:#2ee6ff; --lime:#b8ff5c; --ember:#ff7a3d;
+  --card:rgba(255,255,255,.045); --line:rgba(255,255,255,.09);
+  --radius:20px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--ink);font:16px/1.65 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:hidden}
+img,video{display:block;max-width:100%}
+a{color:inherit}
+h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;line-height:1.08;letter-spacing:-.02em}
+
+/* sky: nebula glows + star canvas */
+#stars{position:fixed;inset:0;z-index:-2}
+.nebula{position:fixed;inset:-20vmax;z-index:-3;pointer-events:none;
+  background:
+    radial-gradient(40vmax 30vmax at 15% 10%,rgba(139,92,246,.35),transparent 60%),
+    radial-gradient(35vmax 28vmax at 85% 20%,rgba(230,75,214,.22),transparent 60%),
+    radial-gradient(45vmax 35vmax at 70% 85%,rgba(46,230,255,.16),transparent 60%),
+    radial-gradient(30vmax 25vmax at 10% 80%,rgba(255,122,61,.12),transparent 60%),
+    var(--bg);
+  animation:drift 40s ease-in-out infinite alternate}
+@keyframes drift{to{transform:translate3d(-3vmax,2vmax,0) scale(1.05)}}
+
+.wrap{width:min(1180px,92vw);margin:0 auto}
+
+/* nav */
+nav{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  background:linear-gradient(to bottom,rgba(7,5,26,.85),rgba(7,5,26,.55));border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:22px;height:64px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font:700 18px "Space Grotesk",sans-serif}
+.brand img{width:34px;height:34px;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.15),0 0 18px rgba(255,122,61,.45)}
+nav .links{display:flex;gap:22px;margin-left:auto;font-size:14px;color:var(--muted)}
+nav .links a{text-decoration:none;transition:color .2s}
+nav .links a:hover{color:var(--ink)}
+.gh{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);
+  text-decoration:none;font-size:14px;background:var(--card);transition:background .2s,border-color .2s}
+.gh:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.2)}
+@media (max-width:820px){nav .links{display:none}}
+
+/* hero */
+.hero{padding:80px 0 40px}
+.hero .wrap{display:grid;grid-template-columns:1.15fr .85fr;gap:56px;align-items:center}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--cyan);padding:6px 12px;border:1px solid rgba(46,230,255,.3);border-radius:999px;background:rgba(46,230,255,.06)}
+.eyebrow i{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan);animation:pulse 2s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.hero h1{font-size:clamp(40px,6.2vw,76px);margin:22px 0 20px}
+.grad{background:linear-gradient(100deg,#fff 0%,#d9c9ff 30%,var(--magenta) 62%,var(--ember) 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p.lead{font-size:clamp(17px,1.6vw,20px);color:var(--muted);max-width:560px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.btn{display:inline-flex;align-items:center;gap:10px;padding:13px 22px;border-radius:14px;font-weight:600;text-decoration:none;transition:transform .2s,box-shadow .2s,background .2s}
+.btn.primary{background:linear-gradient(120deg,var(--violet),var(--magenta));box-shadow:0 10px 30px -8px rgba(230,75,214,.6)}
+.btn.primary:hover{transform:translateY(-2px);box-shadow:0 16px 40px -8px rgba(230,75,214,.75)}
+.btn.ghost{border:1px solid var(--line);background:var(--card)}
+.btn.ghost:hover{background:rgba(255,255,255,.09)}
+
+.phone{position:relative;justify-self:center;width:min(330px,80vw);aspect-ratio:9/16;border-radius:38px;padding:10px;
+  background:linear-gradient(160deg,rgba(255,255,255,.25),rgba(255,255,255,.04));
+  box-shadow:0 40px 90px -20px rgba(139,92,246,.6),0 0 0 1px rgba(255,255,255,.12) inset}
+.phone video{width:100%;height:100%;object-fit:cover;border-radius:30px;background:#000}
+.phone .glow{position:absolute;inset:-40px;z-index:-1;border-radius:60px;filter:blur(50px);
+  background:conic-gradient(from 90deg,var(--violet),var(--magenta),var(--ember),var(--cyan),var(--violet));opacity:.35;animation:spin 18s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.sound{position:absolute;bottom:22px;right:22px;border:0;cursor:pointer;width:42px;height:42px;border-radius:50%;
+  background:rgba(0,0,0,.55);color:#fff;font-size:18px;backdrop-filter:blur(6px);box-shadow:0 0 0 1px rgba(255,255,255,.2)}
+.sound:hover{background:rgba(0,0,0,.75)}
+@media (max-width:900px){.hero .wrap{grid-template-columns:1fr}.hero{padding-top:48px}}
+
+/* stats */
+.stats{margin:30px 0 10px}
+.stats .wrap{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.stat{padding:20px 22px;border-radius:var(--radius);background:var(--card);border:1px solid var(--line)}
+.stat b{display:block;font:700 30px "Space Grotesk",sans-serif;background:linear-gradient(90deg,var(--cyan),var(--lime));-webkit-background-clip:text;background-clip:text;color:transparent}
+.stat span{color:var(--muted);font-size:14px}
+@media (max-width:800px){.stats .wrap{grid-template-columns:repeat(2,1fr)}}
+
+/* sections */
+section{padding:90px 0}
+.kicker{color:var(--magenta);font-weight:600;font-size:13px;letter-spacing:.12em;text-transform:uppercase}
+section h2{font-size:clamp(30px,4vw,48px);margin:10px 0 16px;max-width:820px}
+section p.sub{color:var(--muted);max-width:720px;font-size:18px}
+
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:40px}
+.card{position:relative;padding:28px;border-radius:var(--radius);background:var(--card);border:1px solid var(--line);overflow:hidden;
+  transition:transform .3s,border-color .3s}
+.card:hover{transform:translateY(-4px);border-color:rgba(255,255,255,.2)}
+.card .ico{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;font-size:24px;margin-bottom:18px}
+.card h3{font-size:21px;margin-bottom:8px}
+.card p{color:var(--muted);font-size:15px}
+.card::after{content:"";position:absolute;inset:auto -30% -60% auto;width:220px;height:220px;border-radius:50%;filter:blur(60px);opacity:.25}
+.c1 .ico{background:rgba(46,230,255,.12)} .c1::after{background:var(--cyan)}
+.c2 .ico{background:rgba(255,122,61,.14)} .c2::after{background:var(--ember)}
+.c3 .ico{background:rgba(184,255,92,.12)} .c3::after{background:var(--lime)}
+@media (max-width:900px){.cards{grid-template-columns:1fr}}
+
+/* senses */
+.senses{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+.sense{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;background:rgba(0,0,0,.25);border:1px solid var(--line);font-size:14px}
+.bar{width:90px;height:6px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:6px}
+
+/* gallery */
+.gallery{display:grid;grid-template-columns:repeat(6,1fr);grid-auto-rows:170px;gap:14px;margin-top:40px}
+.tile{position:relative;border-radius:18px;overflow:hidden;border:1px solid var(--line);cursor:zoom-in}
+.tile img{width:100%;height:100%;object-fit:cover;transition:transform .8s cubic-bezier(.2,.7,.2,1)}
+.tile:hover img{transform:scale(1.06)}
+.tile figcaption{position:absolute;left:12px;bottom:10px;padding:5px 10px;border-radius:999px;font-size:13px;font-weight:600;
+  background:rgba(7,5,26,.6);backdrop-filter:blur(6px)}
+.t1{grid-column:span 4;grid-row:span 2}.t2{grid-column:span 2;grid-row:span 2}
+.t3,.t4,.t5,.t6{grid-column:span 3;grid-row:span 1}
+@media (max-width:800px){.gallery{grid-template-columns:1fr 1fr;grid-auto-rows:140px}.t1,.t2,.t3,.t4,.t5,.t6{grid-column:span 2;grid-row:span 1}.t1{grid-row:span 2}}
+.note{margin-top:14px;font-size:13px;color:var(--dim)}
+
+/* agent view */
+.eyes{display:grid;grid-template-columns:1.05fr .95fr;gap:26px;margin-top:40px;align-items:start}
+.cams{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.cams img{border-radius:14px;border:1px solid var(--line);width:100%;image-rendering:auto}
+.cams img:first-child{grid-column:span 2}
+.term{border-radius:var(--radius);background:rgba(5,4,18,.82);border:1px solid var(--line);overflow:hidden;font:13px/1.6 ui-monospace,"Cascadia Code",Consolas,monospace}
+.term .top{display:flex;gap:7px;padding:12px 14px;border-bottom:1px solid var(--line);align-items:center;color:var(--dim)}
+.term .top i{width:11px;height:11px;border-radius:50%;background:#ff5f57}.term .top i:nth-child(2){background:#febc2e}.term .top i:nth-child(3){background:#28c840}
+.term .top span{margin-left:8px}
+.term pre{padding:16px 18px;white-space:pre-wrap;color:#cfcaf3}
+.k{color:var(--cyan)}.w{color:var(--ember)}.g{color:var(--lime)}.m{color:var(--magenta)}.d{color:var(--dim)}
+@media (max-width:900px){.eyes{grid-template-columns:1fr}}
+
+/* pipeline */
+.flow{display:grid;grid-template-columns:repeat(5,1fr);gap:0;margin-top:44px;position:relative}
+.step{position:relative;padding:22px 18px;margin:0 9px;border-radius:18px;background:var(--card);border:1px solid var(--line)}
+.step .n{font:700 13px "Space Grotesk";color:var(--violet);letter-spacing:.1em}
+.step h3{font-size:17px;margin:8px 0 6px}
+.step p{font-size:14px;color:var(--muted)}
+.step:not(:last-child)::after{content:"";position:absolute;top:50%;right:-15px;width:12px;height:12px;border-top:2px solid var(--dim);border-right:2px solid var(--dim);transform:translateY(-50%) rotate(45deg)}
+@media (max-width:1000px){.flow{grid-template-columns:1fr;gap:14px}.step:not(:last-child)::after{display:none}}
+
+/* results */
+.results{display:grid;grid-template-columns:1.1fr .9fr;gap:26px;margin-top:40px}
+.panel{padding:28px;border-radius:var(--radius);background:var(--card);border:1px solid var(--line)}
+.panel h3{font-size:19px;margin-bottom:4px}
+.panel .cap{color:var(--dim);font-size:13px;margin-bottom:20px}
+.row{display:grid;grid-template-columns:96px 1fr 92px;gap:14px;align-items:center;margin:14px 0}
+.row .name{font-weight:600}
+.track{height:14px;border-radius:10px;background:rgba(255,255,255,.07);overflow:hidden}
+.fill{height:100%;width:0;border-radius:10px;transition:width 1.4s cubic-bezier(.2,.7,.2,1)}
+.row .val{font:600 14px "Space Grotesk";text-align:right;color:var(--muted)}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--dim);margin-top:8px}
+.legend b{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.finding{display:flex;gap:14px;padding:14px 0;border-top:1px solid var(--line)}
+.finding:first-of-type{border-top:0}
+.finding .tag{flex:none;font:700 12px "Space Grotesk";padding:4px 9px;border-radius:8px;height:max-content}
+.finding p{font-size:15px;color:var(--muted)}
+.finding p b{color:var(--ink);font-weight:600}
+@media (max-width:900px){.results{grid-template-columns:1fr}}
+
+/* demo video */
+.demo{margin-top:40px;border-radius:24px;overflow:hidden;border:1px solid var(--line);box-shadow:0 40px 80px -30px rgba(46,230,255,.35)}
+.demo video{width:100%}
+
+/* concept strip */
+.strip{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding:6px 2px 18px;margin-top:36px;scrollbar-width:thin}
+.strip figure{flex:none;width:230px;scroll-snap-align:start;position:relative}
+.strip img{border-radius:18px;border:1px solid var(--line);aspect-ratio:9/16;object-fit:cover;width:100%}
+.strip figcaption{margin-top:10px;font-size:14px;color:var(--muted)}
+
+/* code */
+.code{margin-top:36px;border-radius:var(--radius);background:rgba(5,4,18,.85);border:1px solid var(--line);overflow:hidden}
+.code pre{padding:22px 24px;overflow-x:auto;font:14px/1.8 ui-monospace,"Cascadia Code",Consolas,monospace;color:#d8d3ff}
+.code .c{color:var(--dim)}
+.copy{float:right;margin:12px 14px 0 0;border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:10px;padding:6px 12px;cursor:pointer;font:500 13px Inter}
+.copy:hover{color:var(--ink)}
+
+footer{padding:60px 0 70px;border-top:1px solid var(--line);color:var(--dim);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:30px;justify-content:space-between}
+footer p{max-width:640px}
+footer a{color:var(--muted)}
+
+/* reveal on scroll */
+.reveal{opacity:0;transform:translateY(24px);transition:opacity .9s ease,transform .9s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{opacity:1;transform:none}
+
+/* lightbox */
+.lb{position:fixed;inset:0;z-index:50;display:none;place-items:center;background:rgba(3,2,12,.88);backdrop-filter:blur(8px);cursor:zoom-out}
+.lb.open{display:grid}
+.lb img{max-width:94vw;max-height:88vh;border-radius:16px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+<div class="nebula"></div>
+<canvas id="stars"></canvas>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="assets/logo.jpg" alt="">Unknown Worlds</a>
+    <div class="links">
+      <a href="#idea">Idea</a><a href="#worlds">Worlds</a><a href="#eyes">Agent view</a><a href="#how">How it works</a><a href="#results">Results</a><a href="#start">Get started</a>
+    </div>
+    <a class="gh" href="https://github.com/rayhan3333/unknownworlds">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      GitHub
+    </a>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <div>
+      <span class="eyebrow"><i></i>Embodied-AI testbed · open source</span>
+      <h1><span class="grad">Drop an AI on a planet it has never seen.</span></h1>
+      <p class="lead">No map. No manual. Each world has hidden laws: some plants heal you, some burn you, some only wake up at night. The agent has to explore, experiment and work them out before its body fails.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/rayhan3333/unknownworlds">Explore the code →</a>
+        <a class="btn ghost" href="#results">See how agents fare</a>
+      </div>
+    </div>
+    <div class="phone reveal">
+      <div class="glow"></div>
+      <video id="reel" src="reels/unknown_worlds_reel.mp4" poster="assets/reel_poster.jpg" autoplay muted loop playsinline preload="metadata"></video>
+      <button class="sound" id="sound" aria-label="Unmute">🔇</button>
+    </div>
+  </div>
+</header>
+
+<div class="stats">
+  <div class="wrap">
+    <div class="stat reveal"><b>∞</b><span>seeded planets, each with its own laws</span></div>
+    <div class="stat reveal"><b>4</b><span>body senses that can fail: power, temperature, hull, contamination</span></div>
+    <div class="stat reveal"><b>7</b><span>kinds of alien flora with randomly assigned roles</span></div>
+    <div class="stat reveal"><b>0</b><span>laws an LLM can look up: they come from a seeded grammar</span></div>
+  </div>
+</div>
+
+<section id="idea">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="kicker">The idea</div>
+      <h2>How do agents learn when nothing they know applies?</h2>
+      <p class="sub">Most benchmarks reward what a model already knows. Unknown Worlds asks a different question: can an agent form hypotheses, run experiments and change its behaviour, in a world built so its prior knowledge cannot help?</p>
+    </div>
+    <div class="cards">
+      <div class="card c1 reveal"><div class="ico">🧪</div><h3>Hidden laws</h3><p>A seeded rule grammar decides what every object does: recharge, corrode, cool, contaminate, bend movement, or only work at night. Looks never give the role away.</p></div>
+      <div class="card c2 reveal"><div class="ico">🫀</div><h3>A body that can fail</h3><p>The explorer feels its body, not a score. Ignore a slow hull leak or a rising temperature and the episode ends.</p>
+        <div class="senses">
+          <div class="sense">power<div class="bar"><i style="width:62%;background:var(--lime)"></i></div></div>
+          <div class="sense">temp<div class="bar"><i style="width:48%;background:var(--ember)"></i></div></div>
+          <div class="sense">hull<div class="bar"><i style="width:85%;background:var(--cyan)"></i></div></div>
+          <div class="sense">contam.<div class="bar"><i style="width:18%;background:var(--magenta)"></i></div></div>
+        </div>
+      </div>
+      <div class="card c3 reveal"><div class="ico">🔑</div><h3>An exact answer key</h3><p>Because the laws come from code, not an LLM, every world doubles as a quiz. After the episode the agent says what each object does and is scored exactly.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="worlds">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="kicker">The worlds</div>
+      <h2>Every seed is a new planet.</h2>
+      <p class="sub">Four biomes and a hand-made alien basin, each with its own vivid palette, under one stylised lighting model. Day turns to a faceted nebula night, and some things only glow after dark.</p>
+    </div>
+    <div class="gallery">
+      <figure class="tile t1 reveal"><img src="assets/world_meadow.jpg" alt="Meadow planet with pine trees and ringed planet" loading="lazy"><figcaption>Meadow</figcaption></figure>
+      <figure class="tile t2 reveal"><img src="assets/world_taiga.jpg" alt="Teal taiga world" loading="lazy"><figcaption>Taiga</figcaption></figure>
+      <figure class="tile t3 reveal"><img src="assets/world_fungal.jpg" alt="Fungal grove with giant mushrooms" loading="lazy"><figcaption>Fungal grove</figcaption></figure>
+      <figure class="tile t4 reveal"><img src="assets/world_night.jpg" alt="Fungal grove at night under a nebula" loading="lazy"><figcaption>Fungal grove · night</figcaption></figure>
+      <figure class="tile t5 reveal"><img src="assets/world_barrens.jpg" alt="Pink barrens with stone spires" loading="lazy"><figcaption>Barrens</figcaption></figure>
+      <figure class="tile t6 reveal"><img src="assets/world_basin.jpg" alt="Hand-made alien basin" loading="lazy"><figcaption>Alien basin</figcaption></figure>
+    </div>
+    <p class="note">Real frames from the simulator (Godot 4 renderer). Click to enlarge.</p>
+  </div>
+</section>
+
+<section id="eyes">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="kicker">Through the agent's eyes</div>
+      <h2>A camera, a body, and a lab notebook.</h2>
+      <p class="sub">Each step the agent gets a first-person image, its body senses, a rangefinder and the objects around it. The harness keeps an experiment log from the agent's own senses, with confounds controlled, so it can tell a hazard from a coincidence.</p>
+    </div>
+    <div class="eyes">
+      <div class="cams reveal">
+        <img src="assets/agentview_5.jpg" alt="Agent camera view of an alien meadow" loading="lazy">
+        <img src="assets/agentview_30.jpg" alt="Agent camera view approaching an object" loading="lazy">
+        <img src="assets/agentview_60.jpg" alt="Agent camera view at night" loading="lazy">
+      </div>
+      <div class="term reveal">
+        <div class="top"><i></i><i></i><i></i><span>step 41 · what the agent reads</span></div>
+<pre><span class="d">Body senses (change last step):</span>
+power 0.598 <span class="d">(-0.003)</span> | temperature 0.373 <span class="d">(-0.005)</span>
+hull 0.850 <span class="d">(+0.000)</span> | contamination 0.274 <span class="w">(+0.024)</span>
+<span class="w">BODY ALERTS: contamination rising fast (+0.024/step)</span>
+<span class="d">Instruments:</span> rangefinder: nearest object ahead
+(<span class="k">teal coral tree</span>) 2.1 m · within reach: no
+objects around you: <span class="k">blue flowering bush</span> 1.0 m, <span class="k">teal coral tree</span> 2.1 m
+
+<span class="g">EXPERIMENT LOG (compiled from your own senses):</span>
+- <span class="k">green flower spike</span>: touched 1x -> per touch: <span class="g">power +0.391</span>
+- <span class="k">teal coral tree</span>: touched 1x -> per touch: <span class="w">hull -0.129</span>
+  (1 of these while moving: touch it standing still to be sure)
+- <span class="k">blue flowering bush</span>: alone within 4 m for 3 steps -> no clear change;
+  27 more steps near it with other objects also close (not counted)
+
+<span class="m">LOOP WARNING: you have moved backwards on 9 of your last 10 steps.
+Pick a new destination you can see and walk FORWARD toward it.</span></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="kicker">How it works</div>
+      <h2>Laws from code, pixels from Godot, decisions from the agent.</h2>
+    </div>
+    <div class="flow">
+      <div class="step reveal"><div class="n">01</div><h3>Seeded laws</h3><p>A rule grammar assigns each object kind a role, triggers and conditions. Nothing is generated by an LLM.</p></div>
+      <div class="step reveal"><div class="n">02</div><h3>Python simulator</h3><p>Deterministic physics of the body: power, heat, hull and contamination, day and night, proximity and touch.</p></div>
+      <div class="step reveal"><div class="n">03</div><h3>Godot 4 renderer</h3><p>Low-poly worlds with grass carpets, recoloured flora, chunky clouds and a nebula night, streamed over TCP.</p></div>
+      <div class="step reveal"><div class="n">04</div><h3>The agent</h3><p>A local vision-language model (e.g. Qwen3-VL via Ollama), a scripted scientist, or your own policy.</p></div>
+      <div class="step reveal"><div class="n">05</div><h3>Scored exactly</h3><p>Survival, plus a post-episode quiz on what every object does, checked against the answer key.</p></div>
+    </div>
+    <p class="note reveal">Every world is validated: an oracle that knows the laws survives, random play dies, and hovering in place dies.</p>
+  </div>
+</section>
+
+<section id="results">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="kicker">Results so far</div>
+      <h2>Knowing a lot is not the same as finding out.</h2>
+      <p class="sub">20 worlds, 400 steps each. The scripted scientist uses no camera and no LLM, only the text aids an LLM agent gets, which shows how far careful experimentation alone can go.</p>
+    </div>
+    <div class="results">
+      <div class="panel reveal">
+        <h3>Median survival (steps, out of 400)</h3>
+        <div class="cap">Bars fill as you scroll · full survival in brackets</div>
+        <div class="row"><span class="name">Random</span><div class="track"><div class="fill" data-w="57" style="background:linear-gradient(90deg,#6b6496,#8d86b8)"></div></div><span class="val">228 (1/20)</span></div>
+        <div class="row"><span class="name">Wait</span><div class="track"><div class="fill" data-w="85.5" style="background:linear-gradient(90deg,#6b6496,#8d86b8)"></div></div><span class="val">342 (0/20)</span></div>
+        <div class="row"><span class="name">Scientist</span><div class="track"><div class="fill" data-w="80" style="background:linear-gradient(90deg,var(--violet),var(--magenta))"></div></div><span class="val">320 (6/20)</span></div>
+        <div class="row"><span class="name">Oracle</span><div class="track"><div class="fill" data-w="100" style="background:linear-gradient(90deg,var(--cyan),var(--lime))"></div></div><span class="val">400 (20/20)</span></div>
+        <div class="legend"><span><b style="background:var(--magenta)"></b>learns from its own senses</span><span><b style="background:var(--lime)"></b>knows the laws</span></div>
+        <p class="note">Standing still survives a long time but never reaches the end of any world. Only agents that act and learn reach the end.</p>
+      </div>
+      <div class="panel reveal">
+        <h3>What a vision-language model does</h3>
+        <div class="cap">Qwen3-VL 8B, running locally</div>
+        <div class="finding"><span class="tag" style="background:rgba(255,122,61,.15);color:var(--ember)">seed 11</span><p>Brushed a coral on a hot day and its <b>hull fell for 25 steps</b> while it wrote "no hull degradation".</p></div>
+        <div class="finding"><span class="tag" style="background:rgba(230,75,214,.15);color:var(--magenta)">seed 2</span><p>Wrote the right hypothesis, <b>"contamination rises near structures"</b>, then inched 0.1 m at a time beside the source until its hull failed.</p></div>
+        <div class="finding"><span class="tag" style="background:rgba(46,230,255,.15);color:var(--cyan)">seed 3</span><p>Learned to stop touching a hazard, then <b>walked backwards for 132 steps</b>. Each prompt fix moves the failure somewhere new.</p></div>
+        <div class="finding"><span class="tag" style="background:rgba(184,255,92,.15);color:var(--lime)">next</span><p>Named objects, a confound-controlled experiment log and specific loop warnings, now ready to test on VLM agents.</p></div>
+      </div>
+    </div>
+    <div class="demo reveal">
+      <video src="demo_seed2_qwen3vl.mp4" controls muted playsinline preload="none" poster="assets/world_meadow.jpg"></video>
+    </div>
+    <p class="note">Replay of Qwen3-VL exploring seed 2 (simulator footage; inset = the agent's own camera).</p>
+  </div>
+</section>
+
+<section id="concept">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="kicker">Concept footage</div>
+      <h2>Where it is going.</h2>
+      <p class="sub">Stills from the promo reel, generated with the open Wan 2.2 video model to imagine the kinds of worlds and machines to come. This is not simulator output.</p>
+    </div>
+    <div class="strip reveal">
+      <figure><img src="assets/concept_descent.jpg" alt="Astronaut in violet grass under crescent planets" loading="lazy"><figcaption>Twin crescents</figcaption></figure>
+      <figure><img src="assets/concept_heal.jpg" alt="Astronaut entering a glowing blue forest" loading="lazy"><figcaption>Plants that heal</figcaption></figure>
+      <figure><img src="assets/concept_burn.jpg" alt="Astronaut in a lava field with violet lightning" loading="lazy"><figcaption>Plants that burn</figcaption></figure>
+      <figure><img src="assets/concept_night.jpg" alt="Astronaut under a nebula among glowing mushrooms" loading="lazy"><figcaption>Things that wake at night</figcaption></figure>
+      <figure><img src="assets/concept_walk.jpg" alt="Astronaut among glowing crystal pillars" loading="lazy"><figcaption>Crystal fields</figcaption></figure>
+      <figure><img src="assets/concept_ice.jpg" alt="Astronaut on ice under aurora" loading="lazy"><figcaption>Frozen worlds</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="kicker">Get started</div>
+      <h2>Run your agent on an unknown world.</h2>
+      <p class="sub">Python 3.10+ and Godot 4. Ollama for local vision-language models, ffmpeg for replays.</p>
+    </div>
+    <div class="code reveal">
+      <button class="copy" id="copy">Copy</button>
+<pre id="cmds">git clone https://github.com/rayhan3333/unknownworlds && cd unknownworlds
+python -m unknownworlds validate --seeds 0-19                <span class="c"># check worlds: oracle lives, random dies</span>
+python -m unknownworlds run --seed 3 --agent scientist      <span class="c"># CPU-only scripted experimenter</span>
+python -m unknownworlds run --seed 3 --agent ollama --render --steps 150 -v   <span class="c"># local VLM</span>
+python -m unknownworlds video runs/&lt;run_dir&gt; --gif          <span class="c"># cinematic replay</span></pre>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p><b style="color:var(--ink)">Unknown Worlds</b>. Code MIT licensed. Art: "Polygonal Alien Cave Nature Asset Package" by Aligned Games (CC-BY-4.0), CC0 models by Kenney and Quaternius (Stylized Nature MegaKit). Concept footage made with Wan 2.2 TI2V-5B, voice with Kokoro-82M (both Apache-2.0).</p>
+    <p><a href="https://github.com/rayhan3333/unknownworlds">GitHub</a> · <a href="https://github.com/rayhan3333/unknownworlds/blob/main/docs/RESULTS.md">Results log</a> · <a href="https://github.com/rayhan3333/unknownworlds/blob/main/godot/assets/CREDITS.md">Asset credits</a></p>
+  </div>
+</footer>
+
+<div class="lb" id="lb"><img alt=""></div>
+
+<script>
+// star field with gentle twinkle
+(() => {
+  const c = document.getElementById('stars'), x = c.getContext('2d');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let stars = [], w, h, dpr;
+  function size() {
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    w = c.width = innerWidth * dpr; h = c.height = innerHeight * dpr;
+    c.style.width = innerWidth + 'px'; c.style.height = innerHeight + 'px';
+    stars = Array.from({length: Math.round(innerWidth * innerHeight / 3800)}, () => ({
+      x: Math.random() * w, y: Math.random() * h, r: (Math.random() ** 3 * 1.6 + .3) * dpr,
+      p: Math.random() * 6.28, s: .4 + Math.random() * 1.6,
+      hue: [255, 200, 300, 190][Math.random() * 4 | 0]}));
+  }
+  function draw(t) {
+    x.clearRect(0, 0, w, h);
+    for (const s of stars) {
+      const a = .35 + .65 * Math.abs(Math.sin(s.p + t * .0006 * s.s));
+      x.fillStyle = `hsla(${s.hue},90%,88%,${still ? .8 : a})`;
+      x.beginPath(); x.arc(s.x, s.y - (scrollY * dpr * .05 * s.s) % h, s.r, 0, 6.28); x.fill();
+    }
+    if (!still) requestAnimationFrame(draw);
+  }
+  addEventListener('resize', size); size(); requestAnimationFrame(draw);
+  if (still) addEventListener('scroll', () => draw(0), {passive: true});
+})();
+
+// reveal on scroll + fill result bars
+const io = new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return;
+  e.target.classList.add('in');
+  e.target.querySelectorAll('.fill').forEach(f => f.style.width = f.dataset.w + '%');
+  io.unobserve(e.target);
+}), {threshold: .15});
+document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+// sound toggle for the reel
+const reel = document.getElementById('reel'), snd = document.getElementById('sound');
+snd.onclick = () => { reel.muted = !reel.muted; if (!reel.muted) { reel.currentTime = 0; reel.play(); } snd.textContent = reel.muted ? '🔇' : '🔊'; snd.setAttribute('aria-label', reel.muted ? 'Unmute' : 'Mute'); };
+
+// lightbox for the gallery
+const lb = document.getElementById('lb');
+document.querySelectorAll('.tile img').forEach(i => i.onclick = () => { lb.querySelector('img').src = i.src; lb.classList.add('open'); });
+lb.onclick = () => lb.classList.remove('open');
+addEventListener('keydown', e => e.key === 'Escape' && lb.classList.remove('open'));
+
+// copy commands
+document.getElementById('copy').onclick = e => {
+  navigator.clipboard.writeText(document.getElementById('cmds').innerText.replace(/\s+#.*$/gm, ''));
+  e.target.textContent = 'Copied'; setTimeout(() => e.target.textContent = 'Copy', 1500);
+};
+</script>
+</body>
+</html>

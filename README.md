@@ -1,5 +1,7 @@
 # UnknownWorlds
 
+**Project page: [rayhan3333.github.io/unknownworlds](https://rayhan3333.github.io/unknownworlds/)**
+
 ![Qwen3-VL exploring seed 2](docs/demo_seed2_qwen3vl.gif)
 
 [Full video](docs/demo_seed2_qwen3vl.mp4): Qwen3-VL 8B exploring the meadow planet of seed 2 for 91 steps, replayed with the
